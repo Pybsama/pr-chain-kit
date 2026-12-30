@@ -2604,10 +2604,13 @@ def _model_auth_failed(rc, log_text):
 
 def _shared_agent_failure(role, model, pr, outdir, profile, message, *, auth=False, executable=False):
     text = str(message)
+    refusal = worker_secret_refusal(text)
+    if refusal:
+        text = f"isolated worker result was not accepted: worker committed secret-like content at {refusal['path']}"
     outdir.mkdir(parents=True, exist_ok=True)
     (outdir / "out.jsonl").write_text("", encoding="utf-8")
     (outdir / "err.txt").write_text(text + "\n", encoding="utf-8")
-    if refusal := worker_secret_refusal(text):
+    if refusal:
         remember_worker_refusal(pr, refusal)
     result = dict(rc=125, secs=0, turns=None, cost=None, tokens=None,
                   provider=provider_for_model(model)[0], sandbox_error=text)
@@ -3343,13 +3346,24 @@ def worker_secret_refusal(message):
     path = next((text[len(prefix):] for prefix in prefixes if text.startswith(prefix)), "")
     if not path:
         return None
-    return {"reason": "secret-like content", "path": path}
+    return {"reason": "secret-like content", "path": worker_refusal_safe_path(path)}
+
+
+def worker_refusal_safe_path(path):
+    """Redact secret-like values that also appear in a refused file name."""
+    import shared_checkpoint
+
+    safe = str(path)
+    matches = shared_checkpoint._secret_matches(safe.encode("utf-8", errors="replace"))
+    for match in sorted(matches, key=len, reverse=True):
+        safe = safe.replace(match.decode("utf-8", errors="replace"), "[redacted]")
+    return safe
 
 
 def worker_refusal_path_text(path):
     """Keep path controls visible and on one line in operator-facing text."""
     visible = []
-    for char in path:
+    for char in worker_refusal_safe_path(path):
         code = ord(char)
         if char == "\\":
             visible.append("\\\\")
@@ -3376,6 +3390,9 @@ def worker_refusal_path_code(path):
 
 def remember_worker_refusal(resource, refusal):
     """Persist the safe part of a rejected worker result with its issue or PR."""
+    refusal = dict(refusal)
+    if isinstance(refusal.get("path"), str):
+        refusal["path"] = worker_refusal_safe_path(refusal["path"])
     if isinstance(resource, str) and (issue := re.fullmatch(r"i([1-9][0-9]*)", resource)):
         issue_set(int(issue[1]), worker_refusal=refusal)
     elif type(resource) is int and resource > 0:
