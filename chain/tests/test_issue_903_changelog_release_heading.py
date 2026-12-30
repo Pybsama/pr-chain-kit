@@ -28,6 +28,13 @@ class ChangelogReleaseHeading(unittest.TestCase):
 
         self.assertIsNone(self.functions["pr_additions"](self.base, pr))
 
+    def test_level_two_heading_with_markdown_whitespace_requires_hand_resolve(self):
+        for release_heading in ("##\t[1.1]\n", "   ## [1.1]\n"):
+            with self.subTest(release_heading=release_heading):
+                pr = self.base[:7] + [release_heading, "\n"] + self.base[7:]
+
+                self.assertIsNone(self.functions["pr_additions"](self.base, pr))
+
     def test_unreleased_bullet_is_still_accepted(self):
         pr = self.base[:6] + ["- new fix\n"] + self.base[6:]
 
