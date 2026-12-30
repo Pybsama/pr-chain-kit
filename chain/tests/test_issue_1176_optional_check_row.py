@@ -34,6 +34,14 @@ class UnbacktickedRowTest(OptionalCheckReview):
         attention = [{"name": OPTIONAL, "state": "red"}, {"name": long_name, "state": "red"}]
         self.assertEqual(self.pc.missing_optional_check_reviews(verdict(row), attention), [OPTIONAL], row)
 
+    def test_successful_longer_check_row_does_not_count_for_red_prefix(self):
+        long_name = f"{OPTIONAL} failed"
+        self.rollup.append({"__typename": "CheckRun", "name": long_name, "status": "COMPLETED",
+                            "conclusion": "SUCCESS", "databaseId": 104})
+        _evidence, attention = self.pc.ci_evidence(HEAD, include_attention=True)
+        row = f"- {long_name} — unrelated: this is a separate successful check."
+        self.assertEqual(self.pc.missing_optional_check_reviews(verdict(row), attention), [OPTIONAL], row)
+
     def test_accepts_row_without_backticks_counts(self):
         row = f"- {OPTIONAL}: also red on the base for another reason, the same test fails there."
         self.assertEqual(self.missing(row, issue=f"The `{OPTIONAL}` check is green.",
