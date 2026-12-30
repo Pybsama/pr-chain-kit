@@ -16,6 +16,7 @@ with tempfile.TemporaryDirectory(prefix="ui-proof-paths-") as tmp:
     proofs = (
         "frontend/tests/direct.browser.mjs",
         "frontend/tests/acceptance/nested.browser.mjs",
+        "frontend/tests/acceptance with space/nested.browser.mjs",
         "shared/outside.browser.mjs",
     )
     for proof in proofs:
@@ -47,7 +48,8 @@ with tempfile.TemporaryDirectory(prefix="ui-proof-paths-") as tmp:
     ready = [line for line in focus.splitlines() if "Ready command" in line]
     commands = [shlex.split(line.rsplit("`", 2)[1]) for line in ready]
     node_paths = [command[command.index("node") + 1] for command in commands]
-    expected = ("tests/direct.browser.mjs", "tests/acceptance/nested.browser.mjs", "../shared/outside.browser.mjs")
+    expected = ("tests/direct.browser.mjs", "tests/acceptance/nested.browser.mjs",
+                "tests/acceptance with space/nested.browser.mjs", "../shared/outside.browser.mjs")
     assert tuple(node_paths) == expected, (node_paths, expected)
     assert all((tmp_path / "frontend" / path).resolve().is_file() for path in node_paths), node_paths
 
