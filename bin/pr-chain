@@ -8036,11 +8036,11 @@ def batch_runner_reason(diagnosis):
 
 
 def batch_wait_for_runner(b, diagnosis):
-    """Keep the same batch open and comment once for each queued job that has no assigned runner."""
+    """Keep the batch open and comment once per run for queued jobs without assigned runners."""
     jobs = sorted(({"name": job["name"], "labels": sorted(job.get("labels") or [])} for job in diagnosis["jobs"]),
                   key=lambda job: (job["name"], job["labels"]))
-    wait = {"run_id": diagnosis["run_id"], "jobs": jobs}
-    if b.get("runner_wait") == wait:
+    previous = b.get("runner_wait") or {}
+    if isinstance(previous, dict) and previous.get("run_id") == diagnosis["run_id"]:
         return b
     details = []
     for job in jobs:
@@ -8055,7 +8055,7 @@ def batch_wait_for_runner(b, diagnosis):
     except RuntimeError as exc:
         log(f"batch #{b['pr']}: runner wait comment failed: {str(exc)[:160]}")
         return b
-    b = dict(b, runner_wait=wait)
+    b = dict(b, runner_wait={"run_id": diagnosis["run_id"]})
     batch_save(b)
     log(why)
     return b
