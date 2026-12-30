@@ -176,6 +176,24 @@ class DoctorFreshness(unittest.TestCase):
             failed_row = next(row for row in snapshot["rows"] if row["kind"] == "diagnostics-refresh-failed")
             self.assertIn("retry interval active", failed_row["action"])
 
+    def test_dead_running_refresh_after_restart_is_failed_and_waits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            now = time.time()
+            report = work / "doctor.json"
+            report.write_text(json.dumps({"ts": "stale", "rows": []}))
+            attempted = now - 60
+            (work / doctor_report.REFRESH_STATUS_NAME).write_text(json.dumps({
+                "attempted_at": attempted, "completed_at": None, "return_code": None, "status": "running",
+            }))
+
+            self.assertFalse(doctor_report.refresh_due(work, now, doctor_report.last_attempt(work), False))
+            snapshot = doctor_report.board_snapshot(work, now)
+
+            self.assertTrue(snapshot["refresh_failed"])
+            self.assertIn("last refresh failed", snapshot["rows"][0]["action"])
+            self.assertIn("retry interval active", snapshot["rows"][0]["action"])
+
     def test_loop_starts_one_read_only_refresh_when_due(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
