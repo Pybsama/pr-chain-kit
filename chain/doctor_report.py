@@ -68,24 +68,28 @@ def age_label(seconds: int | None) -> str:
 
 def board_snapshot(work: Path, now: float | None = None) -> dict:
     result = snapshot(work, now)
+    current = time.time() if now is None else now
     attempted = result["refresh"].get("attempted_at") or 0
     try:
         failed = result["refresh"].get("status") == "failed" and float(attempted) > snapshot_mtime(work)
     except (TypeError, ValueError):
         failed = False
+    retry_due = current - last_attempt(work) >= REFRESH_INTERVAL_SECONDS
     if result["stale"]:
         result["rows"] = [row for row in result["rows"] if row.get("kind") != "needs-you"]
         what = (f"Diagnostic snapshot is {age_label(result['age_seconds'])} old; waiting-for-person findings are hidden"
                 if result["age_seconds"] is not None else "No diagnostic snapshot is available; waiting-for-person findings are hidden")
-        action = "refresh in progress" if result["refresh"].get("status") == "running" else "refresh scheduled"
+        action = "refresh running" if result["refresh"].get("status") == "running" else "refresh due"
         if failed:
             code = result["refresh"].get("return_code")
-            action = f"last refresh failed (exit {code}); retry scheduled" if code is not None else "last refresh failed; retry scheduled"
+            retry = "retry due" if retry_due else "retry interval active"
+            action = f"last refresh failed (exit {code}); {retry}" if code is not None else f"last refresh failed; {retry}"
         result["rows"].insert(0, {"kind": "diagnostics-stale", "what": what, "action": action})
     elif failed:
         age = age_label(result["age_seconds"])
         code = result["refresh"].get("return_code")
-        action = f"retry scheduled (exit {code})" if code is not None else "retry scheduled"
+        retry = "retry due" if retry_due else "retry interval active"
+        action = f"{retry} (exit {code})" if code is not None else retry
         result["rows"].append({"kind": "diagnostics-refresh-failed",
                                 "what": f"Last diagnostic refresh failed; snapshot is {age} old", "action": action})
     result["refresh_failed"] = failed

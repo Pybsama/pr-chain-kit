@@ -108,7 +108,8 @@ class DoctorFreshness(unittest.TestCase):
 
             self.assertFalse(snapshot["stale"])
             self.assertTrue(snapshot["refresh_failed"])
-            self.assertTrue(any(row["kind"] == "diagnostics-refresh-failed" for row in snapshot["rows"]))
+            failed_row = next(row for row in snapshot["rows"] if row["kind"] == "diagnostics-refresh-failed")
+            self.assertIn("retry interval active", failed_row["action"])
 
     def test_loop_starts_one_read_only_refresh_when_due(self):
         with tempfile.TemporaryDirectory() as tmp:
