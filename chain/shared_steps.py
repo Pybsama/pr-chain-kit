@@ -4733,7 +4733,7 @@ def finish(ctx, status, end):
             owner,
             f"complete:{owner.generation}:{status}",
             stage=progress_stage,
-            message=f"shared run ended with {status}: {why[:200]}",
+            message=f"shared run ended with {status}: {why}",
         )
         if retryable:
             needs_label = getattr(ctx.pc, "NEEDS_PERSON_LABEL", "chain/needs-person")
