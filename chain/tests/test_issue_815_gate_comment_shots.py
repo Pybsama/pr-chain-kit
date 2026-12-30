@@ -43,7 +43,8 @@ class GateCommentScreenshots(unittest.TestCase):
         loader.exec_module(self.chain)
         __import__("gh_legacy").legacy(self.chain)
 
-    def gate_comment(self, widths, verdict, remove_after_push=False, unreadable_after_push=False):
+    def gate_comment(self, widths, verdict, remove_after_push=False, unreadable_after_push=False,
+                     replacement_after_push=False):
         ui_dir = Path(self.tmp.name) / "ui"
         shots = ui_dir / "shots"
         shots.mkdir(parents=True)
@@ -73,6 +74,8 @@ class GateCommentScreenshots(unittest.TestCase):
             nonlocal pushed
             if remove_after_push:
                 next(shots.glob("*.png")).unlink()
+            if replacement_after_push:
+                next(shots.glob("*.png")).write_bytes(png_with_width(390))
             pushed = True
             return "commit", "shots/815"
 
@@ -133,6 +136,12 @@ class GateCommentScreenshots(unittest.TestCase):
         lead = next(line for line in comment.splitlines() if line.startswith("The UI review passed"))
         self.assertIn("1 images", lead)
         self.assertIn("widths: unavailable", lead)
+
+    def test_local_replacement_after_upload_does_not_change_reported_width(self):
+        comment = self.gate_comment([1280], "PASS\nSummary: all good\n", replacement_after_push=True)
+        lead = next(line for line in comment.splitlines() if line.startswith("The UI review passed"))
+        self.assertIn("widths: 1280", lead)
+        self.assertNotIn("390", lead)
 
 
 if __name__ == "__main__":
