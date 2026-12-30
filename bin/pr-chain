@@ -4310,8 +4310,11 @@ def review(pr, rnd, kind, model, post, old=None, extra="", fix_too=False):
             missing = missing_optional_check_reviews(final_verdict, attention, issue_text)
             if missing:
                 names = ", ".join(f"`{name}`" for name in missing)
+                rejected_path = vp.with_name("verdict.rejected.md")
                 if vp.exists():
-                    vp.replace(vp.with_name("verdict.rejected.md"))
+                    vp.replace(rejected_path)
+                elif first_verdict:
+                    rejected_path.write_text(first_verdict)
                 log(f"#{pr} {kind} verdict rejected: after one retry it still has no complete decision for red check {names}; "
                     f"rejected text kept in {d / 'verdict.rejected.md'}")
                 vp.write_text(f"NO-VERDICT\nNo complete decision for red check {names} after one retry.\n")
