@@ -63,16 +63,19 @@ def app_jwt(app_id: str, private_key: str, *, now: int | None = None, signer=_si
 def check_app_permissions(granted: dict) -> dict:
     missing, excessive, unverifiable = [], [], []
     for name, required in APP_REQUIRED.items():
-        actual = str(granted.get(name, "none")).lower()
-        if actual in LEVEL and LEVEL[actual] < LEVEL[required]:
+        raw = granted.get(name, "none")
+        actual = str(raw).lower()
+        if isinstance(raw, str) and actual in LEVEL and LEVEL[actual] < LEVEL[required]:
             missing.append(f"{name}:{required}")
-    for name, actual in sorted(granted.items()):
-        actual = str(actual).lower()
+    for name, raw in sorted(granted.items()):
+        actual = str(raw).lower()
         if name in APP_IMPLICIT and actual == APP_IMPLICIT[name]:
             continue
         required = APP_REQUIRED.get(name) or APP_OPTIONAL.get(name)
         if required is None:
             excessive.append(f"{name}:{actual}")
+        elif not isinstance(raw, str):
+            unverifiable.append(f"{name}:{raw}")
         elif actual not in LEVEL:
             unverifiable.append(f"{name}:{actual}")
         elif LEVEL[actual] > LEVEL[required]:
