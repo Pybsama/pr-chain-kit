@@ -39,6 +39,7 @@ missing_release_probe = subprocess.run(
     ],
     capture_output=True,
     text=True,
+    check=False,
 )
 check("missing Release metadata does not abort scheduled planning", missing_release_probe.returncode, 0)
 
