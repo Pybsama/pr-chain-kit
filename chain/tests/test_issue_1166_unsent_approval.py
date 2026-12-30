@@ -100,6 +100,27 @@ class UnsentLandingWriteTests(unittest.TestCase):
         self.assertIsNone(self.pending(7))
         self.assertIsNone(self.pending(8))
 
+    def test_batch_drop_keeps_pending_if_worker_heartbeats_during_reconcile(self):
+        from shared_visibility import worker_gone
+
+        members = [self.claim(7), self.claim(8)]
+        self.land(BatchPublisher(self.hosts[0], members), "approve")
+        revived = set()
+
+        def heartbeat_after_stale_check(record):
+            if record.resource in revived:
+                return worker_gone(record)
+            self.assertTrue(worker_gone(record))
+            current = self.hosts[1].read(record.resource)
+            self.hosts[1].heartbeat(record.resource, current.record.generation, current.record.run_id)
+            revived.add(record.resource)
+            return True
+
+        with patch("shared_visibility.worker_gone", side_effect=heartbeat_after_stale_check):
+            self.reconcile(7)
+        self.assertIsNotNone(self.pending(7))
+        self.assertIsNotNone(self.pending(8))
+
 
 if __name__ == "__main__":
     unittest.main()
