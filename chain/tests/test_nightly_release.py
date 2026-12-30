@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,10 @@ def check(name, got, want):
     print(("ok   " if ok else "FAIL ") + name + ("" if ok else f": got {got!r}, want {want!r}"))
     if not ok:
         fails.append(name)
+
+workflow = (ROOT / ".github/workflows/nightly.yml").read_text()
+scheduled_times = re.findall(r'^\s+- cron: "([^"]+)"', workflow, re.MULTILINE)
+check("workflow uses staggered off-hour starts", scheduled_times, ["23 7 * * *", "23 8 * * *", "23 9 * * *"])
 
 R = pathlib.Path(tempfile.mkdtemp(prefix="nightly--"))
 env = os.environ | {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
@@ -70,22 +75,30 @@ older_release = repo_with_release_aged(13)
 recent_annotated_tag = repo_with_release_aged(20, annotated_tag=True)
 recent_lightweight_tag = repo_with_release_aged(20)
 previous_release_time = os.environ.get("PR_CHAIN_RELEASE_PUBLISHED_AT")
+previous_event_name = os.environ.get("GITHUB_EVENT_NAME")
 try:
+    os.environ["GITHUB_EVENT_NAME"] = "schedule"
     os.environ["PR_CHAIN_RELEASE_PUBLISHED_AT"] = str(int(time.time()) - 60 * 60)
     check("scheduled run skips with a recent annotated tag on an older commit",
-          nr.plan(recent_annotated_tag, event_name="schedule")["skip"], True)
+          nr.plan(recent_annotated_tag)["skip"], True)
     check("scheduled run skips with a recent lightweight tag on an older commit",
-          nr.plan(recent_lightweight_tag, event_name="schedule")["skip"], True)
+          nr.plan(recent_lightweight_tag)["skip"], True)
     os.environ["PR_CHAIN_RELEASE_PUBLISHED_AT"] = str(int(time.time()) - 11 * 60 * 60)
-    check("scheduled run skips with a release 11 hours old", nr.plan(recent_release, event_name="schedule")["skip"], True)
-    check("manual run proceeds with a release 11 hours old", nr.plan(recent_release, event_name="workflow_dispatch")["skip"], False)
+    check("scheduled run skips with a release 11 hours old", nr.plan(recent_release)["skip"], True)
+    os.environ["GITHUB_EVENT_NAME"] = "workflow_dispatch"
+    check("manual run proceeds with a release 11 hours old", nr.plan(recent_release)["skip"], False)
+    os.environ["GITHUB_EVENT_NAME"] = "schedule"
     os.environ["PR_CHAIN_RELEASE_PUBLISHED_AT"] = str(int(time.time()) - 13 * 60 * 60)
-    check("scheduled run proceeds with a release 13 hours old", nr.plan(older_release, event_name="schedule")["skip"], False)
+    check("scheduled run proceeds with a release 13 hours old", nr.plan(older_release)["skip"], False)
 finally:
     if previous_release_time is None:
         os.environ.pop("PR_CHAIN_RELEASE_PUBLISHED_AT", None)
     else:
         os.environ["PR_CHAIN_RELEASE_PUBLISHED_AT"] = previous_release_time
+    if previous_event_name is None:
+        os.environ.pop("GITHUB_EVENT_NAME", None)
+    else:
+        os.environ["GITHUB_EVENT_NAME"] = previous_event_name
 sh("git", "init", "-q", "-b", "main")
 commit("start", **{"pr_chain_kit/__init__.py": '__version__ = "0.1.0"\n', "chain/migrations.json": '{"releases": []}\n',
                    "changes/1.fixed.md": "- old fix before 0.1.0 (#1).\n"})
