@@ -81,8 +81,9 @@ repositories and revisit its permissions when the workflow changes.
 For setup, create a GitHub App owned by the organization, set the repository permissions above, install it on the
 selected repositories, and configure the host's secret manager to mint and refresh installation tokens. The kit does not
 create the App or manage the cloud secret manager. Run `pr-chain permissions` after configuring the service environment;
-it checks the App installation permissions for the configured `[repo].slug` and returns a nonzero status when grants are
-missing or excessive. For a classic token it checks the required `repo` and `workflow` scopes. Fine-grained token grants
+it checks the App installation permissions for the configured `[repo].slug` and returns a nonzero status for missing or
+excessive grants. An unknown permission level is reported as unverifiable and also returns a nonzero status. For a
+classic token it checks the required `repo` and `workflow` scopes. Fine-grained token grants
 are not exposed by GitHub's user response, so the doctor reports them as unverifiable; use the token's GitHub settings to
 confirm repository selection, expiry, and permissions. The doctor never displays credential values.
 
