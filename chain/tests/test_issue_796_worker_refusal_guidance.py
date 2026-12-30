@@ -172,6 +172,66 @@ class WorkerRefusalGuidanceTest(unittest.TestCase):
         with self.assertRaisesRegex(shared_checkpoint.CheckpointPolicyError, "secret-like"):
             shared_checkpoint._check_content("fixture.py", "100644", literal_source.encode(), 1024)
 
+    def test_staged_secret_refusal_is_persisted_for_the_next_brief(self):
+        repository = self.work / "staged-worker-repository"
+        repository.mkdir()
+
+        def git(*args):
+            return subprocess.run(
+                ["git", "-C", str(repository), *args],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+
+        git("init", "-q")
+        git("config", "user.email", "worker-test@example.invalid")
+        git("config", "user.name", "Worker test")
+        (repository / "README.md").write_text("base\n", encoding="utf-8")
+        git("add", "README.md")
+        git("commit", "-q", "-m", "base")
+        fixture_value = "ghp_" + "aB3" * 12
+        sandbox = shared_worker.IsolatedCommand(
+            ["true"], repository, backend="host", workspace_writable=True
+        )
+        try:
+            worker_root = sandbox.workspace_git_root
+            self.assertIsNotNone(worker_root)
+            (worker_root / "fixture.py").write_text(
+                f"key = {fixture_value!r}\n", encoding="utf-8"
+            )
+            subprocess.run(
+                ["git", "-C", str(worker_root), "add", "fixture.py"],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            with self.assertRaisesRegex(
+                shared_worker.WorkerIsolationError,
+                "worker workspace failed checkpoint policy: secret-like content blocks checkpoint capture: fixture.py",
+            ) as raised:
+                sandbox.sync_git_workspace()
+            message = f"isolated worker result was not accepted: {raised.exception}"
+            outdir = self.work / "prs" / "802" / "attempt"
+            with patch.object(pc, "provider_for_model", return_value=("fixture", {})), patch.object(
+                pc, "ledger"
+            ):
+                pc._shared_agent_failure("fix", "fixture", 802, outdir, None, message)
+            state_path = self.work / "prs" / "802" / "STATE.json"
+            self.assertTrue(state_path.is_file(), "secret-like staged refusal was not persisted")
+            saved = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertEqual(
+                saved.get("worker_refusal"),
+                {"reason": "secret-like content", "path": "fixture.py"},
+            )
+            brief = self.render_saved_prompt("fix.md", PR=802)
+            self.assertIn("Previous worker refusal", brief)
+            self.assertIn("fixture.py", brief)
+            self.assertNotIn(fixture_value, state_path.read_text(encoding="utf-8"))
+            self.assertNotIn(fixture_value, brief)
+        finally:
+            sandbox.close()
+
 
 if __name__ == "__main__":
     unittest.main()
