@@ -92,11 +92,13 @@ class ContainerRunnerPreflightTest(unittest.TestCase):
         private_temp = Path(self.temp.name) / "macos-private-temp"
         private_temp.mkdir()
         with patch("chain.shared_worker.sys.platform", "darwin"), \
-             patch("chain.shared_worker.tempfile.gettempdir", return_value=str(private_temp)):
+             patch("chain.shared_worker.tempfile.gettempdir", return_value=str(private_temp)), \
+             patch("chain.shared_worker._sweep_dead_workers") as sweep:
             sandbox = isolated_command(["true"], workspace, {}, cwd=workspace, backend="container")
         self.addCleanup(sandbox.close)
 
         self.assertEqual(sandbox.root.parent, Path("/tmp"))
+        sweep.assert_called_once_with(Path("/tmp"))
 
     def test_accepts_local_linux_docker_server_on_macos_and_linux(self) -> None:
         for platform in ("darwin", "linux"):
