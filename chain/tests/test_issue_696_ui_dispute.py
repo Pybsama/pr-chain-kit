@@ -114,7 +114,7 @@ class UIDisputeTest(unittest.TestCase):
     def test_disputed_ui_fail_is_reviewed_again_with_fixer_evidence(self):
         first = self.review_context()
         self.assertEqual(chain_steps.agent_ui_review(first, {}), "fail")
-        self.assertEqual(chain_steps.agent_ui_fix(first, {}), "nothing")
+        self.assertEqual(chain_steps.agent_ui_fix(first, {}), "disputed")
 
         state_path = self.pc.state_path(PR)
         state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {}
