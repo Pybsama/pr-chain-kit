@@ -60,6 +60,42 @@ class DoctorFreshness(unittest.TestCase):
             status = doctor_report.refresh_status(work)
             self.assertEqual((status["status"], status["return_code"]), ("success", 0))
 
+    def test_rate_limited_report_preserves_snapshot_and_marks_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            report = work / "doctor.json"
+            previous = {"ts": "old snapshot", "rows": [
+                {"pr": 42, "kind": "needs-you", "what": "AWAIT-HUMAN", "action": "none"},
+            ]}
+            report.write_text(json.dumps(previous))
+            old = time.time() - doctor_report.REFRESH_INTERVAL_SECONDS - 1
+            os.utime(report, (old, old))
+            state_path = work / "prs" / "42" / "STATE.json"
+            state_path.parent.mkdir(parents=True)
+            state_path.write_text(json.dumps({"status": "AWAIT-HUMAN", "why": "waiting for maintainer"}))
+
+            class Client:
+                @staticmethod
+                def prs(**_kwargs):
+                    raise RuntimeError("rate limited")
+
+            with (patch.object(pc, "WORK", work), patch.object(pc, "DOCTOR", report),
+                  patch.object(pc, "pr_state_files", return_value=[state_path]), patch.object(pc, "gh_client", return_value=Client()),
+                  patch.object(pc.chain_engine, "workflow_differences", return_value=[]), patch.object(pc, "system_temp_warning", return_value=None),
+                  patch.object(pc, "github_lines", return_value=[]), patch.object(pc, "loop_alive", return_value=True),
+                  patch.object(pc, "build_history", return_value=[])):
+                with self.assertRaisesRegex(RuntimeError, "rate limited"):
+                    pc.doctor(report_only=True)
+
+            self.assertEqual(json.loads(report.read_text()), previous)
+            status = doctor_report.refresh_status(work)
+            self.assertEqual((status["status"], status["return_code"]), ("failed", 1))
+            snapshot = doctor_report.board_snapshot(work)
+            self.assertTrue(snapshot["stale"])
+            self.assertTrue(snapshot["refresh_failed"])
+            self.assertNotIn("needs-you", [row["kind"] for row in snapshot["rows"]])
+            self.assertIn("Last refresh failed", snapshot["rows"][0]["action"])
+
     def test_old_snapshot_hides_actionable_rows_and_shows_age(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
