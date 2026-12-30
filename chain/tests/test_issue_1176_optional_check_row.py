@@ -54,6 +54,20 @@ class UnbacktickedRowTest(OptionalCheckReview):
         row = "- build failed — unrelated: this is the required check."
         self.assertEqual(self.pc.missing_optional_check_reviews(verdict(row), attention), ["build"], row)
 
+    def test_casefold_collision_does_not_count_for_distinct_check(self):
+        self.pc.kit.CHECKS = ("required",)
+        self.rollup = [
+            {"__typename": "CheckRun", "name": "required", "status": "COMPLETED",
+             "conclusion": "SUCCESS", "databaseId": 301},
+            {"__typename": "CheckRun", "name": "straße", "status": "COMPLETED",
+             "conclusion": "FAILURE", "databaseId": 302},
+            {"__typename": "CheckRun", "name": "strasse", "status": "COMPLETED",
+             "conclusion": "SUCCESS", "databaseId": 303},
+        ]
+        _evidence, attention = self.pc.ci_evidence(HEAD, include_attention=True)
+        row = "- strasse — unrelated: this green check is separate."
+        self.assertEqual(self.pc.missing_optional_check_reviews(verdict(row), attention), ["straße"], row)
+
     def test_accepts_row_without_backticks_counts(self):
         row = f"- {OPTIONAL}: also red on the base for another reason, the same test fails there."
         self.assertEqual(self.missing(row, issue=f"The `{OPTIONAL}` check is green.",
