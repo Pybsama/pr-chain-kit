@@ -23,7 +23,7 @@ def check(name, got, want):
 
 def scenario(name, reviews, uis, fixes, want, want_trace, max_ui=3):
     pc.state_path(1).unlink(missing_ok=True)
-    st = dict(head="h0", n=0, trace=[], ui_extras=[])
+    st = {"head": "h0", "n": 0, "trace": [], "ui_extras": []}
     info = dict(number=1, state="OPEN", files=[{"path": "packages/web/frontend/src/App.tsx"}], author={"login": "owner"},
                 isCrossRepository=False, headRefName="pr", title="t", body="")
     assert any(pc.UI_RE.search(f["path"]) for f in info["files"])
