@@ -1,8 +1,11 @@
 """A failed GitHub write leaves one log line saying how it failed (#1187)."""
+import sys
 import unittest
+from pathlib import Path
 
-from test_issue_1166_unsent_approval import UnsentLandingWriteTests as Rig
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from shared_publisher import PendingEffect, Publisher
+from test_issue_1166_unsent_approval import UnsentLandingWriteTests as Rig
 
 
 class WriteErrorLogTests(Rig):
@@ -18,7 +21,7 @@ class WriteErrorLogTests(Rig):
     def test_other_errors_log_the_type_only(self):
         def send():
             raise RuntimeError("private-argv")
-        with self.assertLogs("shared_publisher", "WARNING") as logs, self.assertRaises(Exception):
+        with self.assertLogs("shared_publisher", "WARNING") as logs, self.assertRaises(PendingEffect):
             Publisher(self.hosts[0], self.claim()).perform("op", "github-land", {"action": "approve"}, send,
                                                           lambda d: None)
         self.assertIn("RuntimeError", logs.output[0])
