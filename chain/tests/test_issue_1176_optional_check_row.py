@@ -28,6 +28,12 @@ class UnbacktickedRowTest(OptionalCheckReview):
                     f"- other: unrelated, {OPTIONAL} is not what this is about."):
             self.assertEqual(self.missing(row), [OPTIONAL], row)
 
+    def test_longer_active_check_row_does_not_count_for_short_name(self):
+        long_name = f"{OPTIONAL} (optional check run)"
+        row = f"- {long_name}: unrelated, the threads were resolved by a bot."
+        attention = [{"name": OPTIONAL, "state": "red"}, {"name": long_name, "state": "red"}]
+        self.assertEqual(self.pc.missing_optional_check_reviews(verdict(row), attention), [OPTIONAL], row)
+
     def test_accepts_row_without_backticks_counts(self):
         row = f"- {OPTIONAL}: also red on the base for another reason, the same test fails there."
         self.assertEqual(self.missing(row, issue=f"The `{OPTIONAL}` check is green.",
