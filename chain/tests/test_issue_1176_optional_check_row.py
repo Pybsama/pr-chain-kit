@@ -55,6 +55,21 @@ class UnbacktickedRowTest(OptionalCheckReview):
         kept = list(self.pc.WORK.rglob("verdict.rejected.md"))
         self.assertEqual([p.read_text() for p in kept], [first])
 
+    def test_first_rejected_verdict_is_kept_when_retry_writes_empty(self):
+        first = verdict("none")
+        calls = 0
+
+        def run_agent(_role, _model, _brief, _cwd, outdir, _pr):
+            nonlocal calls
+            calls += 1
+            pathlib.Path(outdir, "verdict.md").write_text(first if calls == 1 else "")
+            return {"rc": 0}
+
+        self.pc.run_agent = run_agent
+        self.pc.review(774, 1, "review", "reviewer", False)
+        kept = list(self.pc.WORK.rglob("verdict.rejected.md"))
+        self.assertEqual([p.read_text() for p in kept], [first])
+
 
 del OptionalCheckReview
 
