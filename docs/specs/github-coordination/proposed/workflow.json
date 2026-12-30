@@ -342,8 +342,7 @@
         "fail": "ui_fix",
         "stack_down": "STACK-DOWN",
         "no_verdict": "UI-NO-VERDICT",
-        "fetch_failed": "FETCH-FAILED",
-        "dispute_spent": "RESTING"
+        "fetch_failed": "FETCH-FAILED"
       },
       "settings": {
         "enabled": true,

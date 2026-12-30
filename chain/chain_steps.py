@@ -599,10 +599,6 @@ def agent_ui_review(ctx, args):
     pc = ctx.pc  # a vision model runs ui-slop-review on screenshots and assumes the UI is wrong
     dispute = (getattr(ctx, "st0", None) or {}).get("ui_dispute")
     retry_disputed = isinstance(dispute, dict) and dispute.get("head") == ctx.head
-    retry_used = (getattr(ctx, "st0", None) or {}).get("ui_dispute_retry_head") == ctx.head
-    if retry_disputed and retry_used:
-        ctx.why = "UI fixer disputed the UI findings twice at this head"
-        return "dispute_spent"
     blocked = _blocked_fix(ctx)
     if retry_disputed:
         extra = str(dispute.get("evidence") or "")
