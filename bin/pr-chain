@@ -8373,6 +8373,24 @@ def batch_open_step(b, live, ready, rows, chains, stacked, skip=None):
         if skip is not None:
             skip.update(red)
         return after, True
+    open_prs = gh_client().prs(state="open", max_pages=10, links=False, max_age=0, limit=merge_flow.OPEN_PR_LIMIT)
+    if len(open_prs) >= merge_flow.OPEN_PR_LIMIT:
+        raise RuntimeError(f"open PR list reached the {merge_flow.OPEN_PR_LIMIT}-PR limit; the list may be incomplete")
+    release = merge_flow.active_release_pr(open_prs)
+    if release:
+        hold = {"number": release["number"], "headRefName": release["headRefName"], "updatedAt": release["updatedAt"]}
+        note = merge_flow.release_hold_message(release)
+        if DRY:
+            log(f"[dry] would hold batch #{num}: {note}")
+        else:
+            if b.get("release_hold") != hold:
+                sh("gh", "pr", "comment", str(num), "-R", REPO, "--body", note, check=True)
+                b = dict(b, release_hold=hold)
+                batch_save(b)
+            log(f"batch #{num} held: {note}")
+        return b, False
+    if b.pop("release_hold", None) is not None and not DRY:
+        batch_save(b)
     reviewers = "; ".join(f"#{n}: {ready[n].get('reviewer') or 'reviewed'}" for n in sorted(heads))
     if DRY:
         log(f"[dry] would land batch #{num} at {b['commit'][:8]} ({reviewers})")

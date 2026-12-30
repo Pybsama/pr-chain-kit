@@ -240,6 +240,10 @@ Batch landing supports GitHub SSH remotes with explicit ports, such as
 | `NOT-OURS` | the PR author is not in `[accounts] authors` | never touched by design |
 | `MERGED` | done | nothing |
 
+In batch mode, a green batch waits while an open PR from this repository with a `release/*` head was updated in the
+last 24 hours. The batch PR gets a comment naming the release PR, and each `resume` checks again. The batch can land
+after the release PR merges or closes, or after 24 hours without an update. Release PRs from forks do not hold batches.
+
 When a `fix`, `ui_fix`, `land_fix` or `redesign` agent cannot start, the chain retries it (`machine_failure` to `RECOVERY-RETRY`). A `workflow.json` saved before that route existed still works: the chain adds the route when it loads the file and leaves the file as it is. Startup and `pr-chain-check-config` reject any other target.
 
 When a cached PR list does not show `chain/needs-person`, the picker checks the current label before releasing a parked PR. If that read fails, the PR stays parked until a later check succeeds.
