@@ -611,7 +611,7 @@
   },
   "AWAIT-HUMAN": {
    "group": "waiting",
-   "means": "UI PR passed, screenshots posted",
+   "means": "waits for a person: screenshots or a dependency update",
    "then": "label human-approved lands it, a comment goes to a fixer",
    "resume": {
     "label_human_approved": "land_try",
