@@ -270,6 +270,31 @@ class DoctorFreshness(unittest.TestCase):
             self.assertTrue(snapshot["refresh_failed"], snapshot)
             self.assertIn("last refresh failed", snapshot["rows"][0]["action"])
 
+    def test_startup_failure_without_status_is_visible_on_existing_snapshot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            report = work / "doctor.json"
+            report.write_text(json.dumps({"ts": "fresh", "rows": []}))
+            old = time.time() - 1
+            os.utime(report, (old, old))
+            stop = work / "STOP"
+            process = SimpleNamespace(pid=42, returncode=1, poll=lambda: 1)
+
+            with (
+                patch.object(loop, "WORK", work),
+                patch.object(loop, "STOP", stop),
+                patch.object(loop, "UPDATE_ROOT", None),
+                patch.object(loop, "jobs_from_before", return_value={
+                    "doctor-report": [process, work / "doctor-report.log", 0],
+                }),
+                patch.object(loop, "poll_budget", side_effect=stop.touch),
+            ):
+                loop.main()
+
+            snapshot = doctor_report.board_snapshot(work, now=time.time())
+            self.assertTrue(snapshot["refresh_failed"], snapshot)
+            self.assertGreater(doctor_report.last_attempt(work), doctor_report.snapshot_mtime(work))
+
     def test_loop_starts_one_read_only_refresh_when_due(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
