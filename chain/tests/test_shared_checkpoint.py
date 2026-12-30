@@ -233,10 +233,17 @@ class SharedCheckpointTest(unittest.TestCase):
     def test_await_human_finalization_keeps_the_gate_reason(self):
         flow_path = Path(__file__).resolve().parents[1] / "flow.json"
         means = json.loads(flow_path.read_text(encoding="utf-8"))["end_states"]["AWAIT-HUMAN"]["means"]
+        long_dependency_reason = (
+            "dependency human gate posted at cccccccc (major version bump ("
+            + "a" * 180
+            + " 1.0.0 -> 2.0.0); comment 779); add the human-approved label or comment"
+        )
+        self.assertGreater(len(long_dependency_reason), 200)
 
         cases = (
             (470, "dependency human gate posted at cccccccc (major version bump; comment 777)"),
             (471, "screenshots posted at dddddddd (comment 778); add the human-approved label or comment"),
+            (472, long_dependency_reason),
         )
         for number, gate_reason in cases:
             with self.subTest(number=number):
