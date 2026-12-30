@@ -6,6 +6,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import time
 
 sys.dont_write_bytecode = True
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -31,6 +32,51 @@ def commit(msg, **files):
         p.write_text(text)
     sh("git", "add", "-A")
     sh("git", "commit", "-qm", msg)
+
+def repo_with_release_aged(hours):
+    root = pathlib.Path(tempfile.mkdtemp(prefix="nightly-age--"))
+
+    def run(*args, command_env=env):
+        return subprocess.run(args, cwd=root, check=True, capture_output=True, text=True, env=command_env).stdout.strip()
+
+    def make_commit(msg, files, command_env=env):
+        for name, text in files.items():
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        run("git", "add", "-A", command_env=command_env)
+        run("git", "commit", "-qm", msg, command_env=command_env)
+
+    released_at = int(time.time()) - hours * 60 * 60
+    release_env = env | {
+        "GIT_AUTHOR_DATE": f"@{released_at} +0000",
+        "GIT_COMMITTER_DATE": f"@{released_at} +0000",
+    }
+    run("git", "init", "-q", "-b", "main")
+    make_commit("release", {
+        "pr_chain_kit/__init__.py": '__version__ = "0.1.0"\n',
+        "chain/migrations.json": '{"releases": []}\n',
+    }, release_env)
+    run("git", "tag", "v0.1.0")
+    make_commit("change after release", {"README.md": "new change\n"})
+    return root
+
+
+recent_release = repo_with_release_aged(11)
+older_release = repo_with_release_aged(13)
+previous_event = os.environ.get("GITHUB_EVENT_NAME")
+try:
+    os.environ["GITHUB_EVENT_NAME"] = "schedule"
+    check("scheduled run skips with a release 11 hours old", nr.plan(recent_release)["skip"], True)
+    os.environ["GITHUB_EVENT_NAME"] = "workflow_dispatch"
+    check("manual run proceeds with a release 11 hours old", nr.plan(recent_release)["skip"], False)
+    os.environ["GITHUB_EVENT_NAME"] = "schedule"
+    check("scheduled run proceeds with a release 13 hours old", nr.plan(older_release)["skip"], False)
+finally:
+    if previous_event is None:
+        os.environ.pop("GITHUB_EVENT_NAME", None)
+    else:
+        os.environ["GITHUB_EVENT_NAME"] = previous_event
 
 sh("git", "init", "-q", "-b", "main")
 commit("start", **{"pr_chain_kit/__init__.py": '__version__ = "0.1.0"\n', "chain/migrations.json": '{"releases": []}\n',
