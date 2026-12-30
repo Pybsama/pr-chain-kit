@@ -3,6 +3,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -17,6 +18,15 @@ loader = importlib.machinery.SourceFileLoader("pc796", str(ROOT / "bin/pr-chain"
 pc = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
 sys.modules[loader.name] = pc
 loader.exec_module(pc)
+sys.path.insert(0, str(ROOT / "chain"))
+worker_loader = importlib.machinery.SourceFileLoader(
+    "shared_worker_796", str(ROOT / "chain/shared_worker.py")
+)
+shared_worker = importlib.util.module_from_spec(
+    importlib.util.spec_from_loader(worker_loader.name, worker_loader)
+)
+sys.modules[worker_loader.name] = shared_worker
+worker_loader.exec_module(shared_worker)
 
 checkpoint_loader = importlib.machinery.SourceFileLoader(
     "shared_checkpoint_796", str(ROOT / "chain/shared_checkpoint.py")
@@ -105,6 +115,53 @@ class WorkerRefusalGuidanceTest(unittest.TestCase):
                 brief = self.render_saved_prompt("fix.md", PR=800)
                 self.assertIn(path, brief)
                 self.assertIn(path, pc.worker_refusal_summary(refusal))
+
+    def test_actual_worker_checkpoint_refusal_is_persisted_with_reason_and_path(self):
+        repository = self.work / "worker-repository"
+        repository.mkdir()
+
+        def git(*args):
+            return subprocess.run(
+                ["git", "-C", str(repository), *args],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+
+        git("init", "-q")
+        git("config", "user.email", "worker-test@example.invalid")
+        git("config", "user.name", "Worker test")
+        (repository / "README.md").write_text("base\n", encoding="utf-8")
+        git("add", "README.md")
+        git("commit", "-q", "-m", "base")
+        base = git("rev-parse", "HEAD")
+        fixture_value = "ghp_" + "aB3" * 12
+        (repository / "fixture.py").write_text(
+            f"key = {fixture_value!r}\n", encoding="utf-8"
+        )
+        git("add", "fixture.py")
+        git("commit", "-q", "-m", "worker fixture")
+        head = git("rev-parse", "HEAD")
+
+        with self.assertRaisesRegex(
+            shared_worker.WorkerIsolationError, "secret-like content at fixture.py"
+        ) as raised:
+            shared_worker._validate_worker_commit_history(
+                repository, base, head, (), max_file_bytes=1024
+            )
+
+        message = f"isolated worker result was not accepted: {raised.exception}"
+        outdir = self.work / "prs" / "801" / "attempt"
+        with patch.object(pc, "provider_for_model", return_value=("fixture", {})), patch.object(
+            pc, "ledger"
+        ):
+            pc._shared_agent_failure("fix", "fixture", 801, outdir, None, message)
+        state_path = self.work / "prs" / "801" / "STATE.json"
+        saved = json.loads(state_path.read_text(encoding="utf-8"))
+        self.assertEqual(
+            saved["worker_refusal"],
+            {"reason": "secret-like content", "path": "fixture.py"},
+        )
 
     def test_runtime_assembled_fixture_is_allowed_but_complete_literal_is_refused(self):
         assembled_source = 'key = "ghp_" + "aB3" * 12\n'
