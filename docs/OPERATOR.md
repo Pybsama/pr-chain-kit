@@ -317,6 +317,8 @@ pr-chain janitor              # preview cleanup of finished worktrees; --apply r
 pr-chain path                 # where the kit's own files live
 ```
 
+Comparison command names must not contain `/` or `\`; invalid names are rejected before comparison files or worktrees are created.
+
 `resume` takes every eligible parked PR. `--count N` limits the pass to N of them, lowest number first; interrupted runs come last. `--count 0` skips resume work.
 A PR parked before its review (also `WAITING-CI`) is not reviewed inside the pass: `resume` looks at its checks once, marks the head whose checks have
 finished, and the next free `auto` thread takes it. A free thread that knows no finished one looks at the parked pull

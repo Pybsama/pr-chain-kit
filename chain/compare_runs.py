@@ -81,6 +81,8 @@ def run(*, repo: Path, worktree_root: Path, work: Path, issue: int, brief: Path,
         commands: list[str], spend_limit: float, command_file: Path | None = None) -> int:
     if len(set(commands)) != len(commands) or len(commands) < 2:
         raise ValueError("provide at least two different --command values")
+    if any(isinstance(name, str) and ("/" in name or "\\" in name) for name in commands):
+        raise ValueError("comparison command names cannot contain path separators")
     if not math.isfinite(spend_limit) or spend_limit <= 0:
         raise ValueError("--spend-limit must be a finite number greater than zero")
     if issue <= 0:
