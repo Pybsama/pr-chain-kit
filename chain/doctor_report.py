@@ -6,7 +6,7 @@ import math
 import time
 from pathlib import Path
 
-import procs
+from recovery import process_start
 
 REFRESH_INTERVAL_SECONDS = 300
 REFRESH_STATUS_NAME = "doctor-refresh.json"
@@ -77,10 +77,10 @@ def board_snapshot(work: Path, now: float | None = None, open_prs: set[int] | No
     refresh = dict(result["refresh"])
     dead_running = False
     if refresh.get("status") == "running":
-        try:
-            alive = procs.pid_alive(refresh.get("pid"))
-        except PermissionError:
-            alive = True
+        pid = refresh.get("pid")
+        started = refresh.get("process_start")
+        alive = (type(pid) is int and pid > 1 and isinstance(started, str) and bool(started)
+                 and process_start(pid) == started)
         dead_running = not alive
         if dead_running:
             refresh["status"] = "failed"

@@ -6872,7 +6872,7 @@ def doctor(report_only=False):
         attempted_at = time.time()
         status_path = WORK / doctor_report.REFRESH_STATUS_NAME
         status = {"attempted_at": attempted_at, "completed_at": None, "return_code": None,
-                  "status": "running", "pid": os.getpid()}
+                  "status": "running", "pid": os.getpid(), "process_start": doctor_report.process_start(os.getpid())}
         write_json_atomic(status_path, status, indent=1)
         try:
             rows = _doctor(report_only=True)
