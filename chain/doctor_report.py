@@ -6,6 +6,8 @@ import math
 import time
 from pathlib import Path
 
+import procs
+
 REFRESH_INTERVAL_SECONDS = 300
 REFRESH_STATUS_NAME = "doctor-refresh.json"
 
@@ -71,10 +73,22 @@ def board_snapshot(work: Path, now: float | None = None, open_prs: set[int] | No
     current_open_prs = open_prs or set()
     result["rows"] = [row for row in result["rows"]
                       if row.get("kind") != "needs-you" or row.get("pr") in current_open_prs]
+    refresh = dict(result["refresh"])
+    dead_running = False
+    if refresh.get("status") == "running":
+        try:
+            alive = procs.pid_alive(refresh.get("pid"))
+        except PermissionError:
+            alive = True
+        dead_running = not alive
+        if dead_running:
+            refresh["status"] = "failed"
+    result["refresh"] = {key: value for key, value in refresh.items() if key != "pid"}
     current = time.time() if now is None else now
     attempted = result["refresh"].get("attempted_at") or 0
     try:
-        failed = result["refresh"].get("status") == "failed" and float(attempted) > snapshot_mtime(work)
+        failed = dead_running or (result["refresh"].get("status") == "failed"
+                                  and float(attempted) > snapshot_mtime(work))
     except (TypeError, ValueError):
         failed = False
     retry_due = current - last_attempt(work) >= REFRESH_INTERVAL_SECONDS
@@ -92,7 +106,7 @@ def board_snapshot(work: Path, now: float | None = None, open_prs: set[int] | No
         age = age_label(result["age_seconds"])
         code = result["refresh"].get("return_code")
         retry = "retry due" if retry_due else "retry interval active"
-        action = f"{retry} (exit {code})" if code is not None else retry
+        action = f"last refresh failed; {retry} (exit {code})" if code is not None else f"last refresh failed; {retry}"
         result["rows"].append({"kind": "diagnostics-refresh-failed",
                                 "what": f"Last diagnostic refresh failed; snapshot is {age} old", "action": action})
     result["refresh_failed"] = failed
