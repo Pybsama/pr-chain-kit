@@ -60,6 +60,7 @@ class DoctorFreshness(unittest.TestCase):
             self.assertTrue((work / "doctor.json").is_file())
             status = doctor_report.refresh_status(work)
             self.assertEqual((status["status"], status["return_code"]), ("success", 0))
+            self.assertTrue(status.get("process_start"))
 
     def test_rate_limited_report_preserves_snapshot_and_marks_failure(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -211,6 +212,28 @@ class DoctorFreshness(unittest.TestCase):
             self.assertTrue(snapshot["refresh_failed"])
             self.assertIn("last refresh failed", snapshot["rows"][0]["action"])
             self.assertIn("retry interval active", snapshot["rows"][0]["action"])
+
+    def test_reused_live_pid_is_not_mistaken_for_refresh_child(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            now = time.time()
+            report = work / "doctor.json"
+            report.write_text(json.dumps({"ts": "recent", "rows": []}))
+            attempted = now - 60
+            os.utime(report, (attempted, attempted))
+            (work / doctor_report.REFRESH_STATUS_NAME).write_text(json.dumps({
+                "attempted_at": attempted,
+                "completed_at": None,
+                "pid": os.getpid(),
+                "process_start": "previous-doctor-child-start",
+                "return_code": None,
+                "status": "running",
+            }))
+
+            snapshot = doctor_report.board_snapshot(work, now)
+
+            self.assertTrue(snapshot["refresh_failed"], snapshot)
+            self.assertIn("last refresh failed", snapshot["rows"][0]["action"])
 
     def test_loop_starts_one_read_only_refresh_when_due(self):
         with tempfile.TemporaryDirectory() as tmp:
