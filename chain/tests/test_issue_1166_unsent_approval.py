@@ -10,7 +10,12 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import github
 import shared_landing
-from shared_authority import GitPushRefStore, ResourceIdentity, ResourceKind, SharedAuthority
+from shared_authority import (
+    GitPushRefStore,
+    ResourceIdentity,
+    ResourceKind,
+    SharedAuthority,
+)
 from shared_batch import BatchPublisher
 from shared_publisher import PendingEffect, Publisher, reconcile_pending_publication
 
@@ -50,7 +55,7 @@ class UnsentLandingWriteTests(unittest.TestCase):
         if "--slurp" in args:
             return subprocess.CompletedProcess(args, 0, "[[]]", "")
         return subprocess.CompletedProcess(
-            args, 0, '{"state": "open", "draft": true, "head": {"sha": "%s"}, "base": {"ref": "main"}}' % HEAD, "")
+            args, 0, f'{{"state": "open", "draft": true, "head": {{"sha": "{HEAD}"}}, "base": {{"ref": "main"}}}}', "")
 
     def claim(self, number=7):
         return self.hosts[0].acquire(ResourceIdentity(REPO, ResourceKind.PR, number), "machine-a", "run-a")
