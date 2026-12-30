@@ -145,6 +145,24 @@ class DoctorFreshness(unittest.TestCase):
             self.assertNotIn(42, active)
             self.assertIn(43, active)
 
+    def test_malformed_needs_you_pr_values_are_filtered(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            report = work / "doctor.json"
+            report.write_text(json.dumps({"ts": "recent", "rows": [
+                {"pr": [], "kind": "needs-you", "what": "malformed list", "action": "none"},
+                {"pr": {"number": 42}, "kind": "needs-you", "what": "malformed object", "action": "none"},
+                {"pr": True, "kind": "needs-you", "what": "malformed boolean", "action": "none"},
+                {"pr": 42, "kind": "needs-you", "what": "AWAIT-HUMAN", "action": "none"},
+            ]}))
+
+            snapshot = doctor_report.board_snapshot(work, open_prs={42})
+
+            self.assertEqual(
+                [row["pr"] for row in snapshot["rows"] if row.get("kind") == "needs-you"],
+                [42],
+            )
+
     def test_snapshot_without_rows_is_invalid_and_never_current(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
