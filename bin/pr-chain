@@ -3336,10 +3336,11 @@ def worker_secret_refusal(message):
     outer = "isolated worker result was not accepted: "
     if text.startswith(outer):
         text = text[len(outer):]
-    prefix = "worker committed secret-like content at "
-    if not text.startswith(prefix):
-        return None
-    path = text[len(prefix):]
+    prefixes = (
+        "worker committed secret-like content at ",
+        "worker workspace failed checkpoint policy: secret-like content blocks checkpoint capture: ",
+    )
+    path = next((text[len(prefix):] for prefix in prefixes if text.startswith(prefix)), "")
     if not path:
         return None
     return {"reason": "secret-like content", "path": path}
