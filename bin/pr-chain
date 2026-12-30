@@ -6220,7 +6220,7 @@ def ui_focus(pr, info, main, head, d):
                    f"Its switches: {', '.join(envs) or 'none'}.")
         out.append("  Ready command, from the worktree's frontend folder (run `npm run build 2>&1 | tail -5` first when `dist/index.html` is missing): "
                    f"`{'PLAYWRIGHT_BROWSERS_PATH=' + str(CFG.playwright_browsers) + ' ' if CFG.playwright_browsers else ''}HOME={SCRATCH_HOME} {' '.join(f'{k}={v}' for k, v in CFG.agent_env.items())} "
-                   + (f"{sw}={','.join(names)} " if sw and names else "") + f"node {proof_path} {d}/proof 2>&1 | tail -30`")
+                   + (f"{sw}={','.join(names)} " if sw and names else "") + f"node {shlex.quote(proof_path)} {d}/proof 2>&1 | tail -30`")
     seen, old = set(), []
     for v in sorted((WORK / "prs" / str(pr)).glob("r*-ui*/ui-verdict.md"), key=lambda p: p.stat().st_mtime):
         t = v.read_text()
