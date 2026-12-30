@@ -1281,7 +1281,7 @@ def state(pick_pr=None):
     sp = spend()
     out["tok"] = dict(today=sp["today"], usd=None if sp["today_usd"] is None else round(sp["today_usd"], 2),
                        runs=sp["today_runs"], missing=sp["today_missing"])
-    picks_current = (pick_cache.get("valid", pick_cache["at"] > 0) and not pick_cache["busy"]
+    picks_current = (pick_cache.get("valid", pick_cache["at"] > 0) and not pick_cache.get("busy", False)
                      and time.time() - pick_cache["at"] < 180)
     open_prs = {row["pr"] for row in pick_cache["rows"]
                 if picks_current and isinstance(row, dict) and isinstance(row.get("pr"), int)
