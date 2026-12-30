@@ -240,6 +240,8 @@ Batch landing supports GitHub SSH remotes with explicit ports, such as
 | `NOT-OURS` | the PR author is not in `[accounts] authors` | never touched by design |
 | `MERGED` | done | nothing |
 
+If a required batch check waits on a queued GitHub Actions job with no assigned runner, the chain keeps that batch open after the normal wait limit and comments once with the job's requested runner labels. It does not add a strike or plan the same batch again while waiting.
+
 In batch mode, a green batch waits while an open PR from this repository with a `release/*` head was updated in the
 last 24 hours. The batch PR gets a comment naming the release PR, and each `resume` checks again. The batch can land
 after the release PR merges or closes, or after 24 hours without an update. Release PRs from forks do not hold batches.
