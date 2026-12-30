@@ -84,7 +84,7 @@ class DoctorFreshness(unittest.TestCase):
                   patch.object(pc.chain_engine, "workflow_differences", return_value=[]), patch.object(pc, "system_temp_warning", return_value=None),
                   patch.object(pc, "github_lines", return_value=[]), patch.object(pc, "loop_alive", return_value=True),
                   patch.object(pc, "build_history", return_value=[])):
-                with self.assertRaisesRegex(RuntimeError, "rate limited"):
+                with self.assertRaisesRegex(SystemExit, "rate limited"):
                     pc.doctor(report_only=True)
 
             self.assertEqual(json.loads(report.read_text()), previous)
@@ -94,7 +94,7 @@ class DoctorFreshness(unittest.TestCase):
             self.assertTrue(snapshot["stale"])
             self.assertTrue(snapshot["refresh_failed"])
             self.assertNotIn("needs-you", [row["kind"] for row in snapshot["rows"]])
-            self.assertIn("Last refresh failed", snapshot["rows"][0]["action"])
+            self.assertIn("last refresh failed", snapshot["rows"][0]["action"])
 
     def test_old_snapshot_hides_actionable_rows_and_shows_age(self):
         with tempfile.TemporaryDirectory() as tmp:
