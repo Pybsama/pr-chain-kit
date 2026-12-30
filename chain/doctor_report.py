@@ -50,6 +50,7 @@ def snapshot(work: Path, now: float | None = None) -> dict:
     valid = isinstance(data, dict) and isinstance(data.get("rows"), list)
     rows = data.get("rows", []) if valid else []
     rows = [row for row in rows if isinstance(row, dict)]
+    rows = [row for row in rows if row.get("kind") != "needs-you" or type(row.get("pr")) is int]
     age = snapshot_age(work, now) if valid else None
     return {"rows": rows, "ts": data.get("ts") if isinstance(data, dict) else None,
             "age_seconds": age, "stale": age is None or age >= REFRESH_INTERVAL_SECONDS,
