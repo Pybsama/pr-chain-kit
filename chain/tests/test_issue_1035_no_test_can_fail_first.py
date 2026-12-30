@@ -14,9 +14,9 @@ def step(name, start, end):
 class NoTestCanFailFirst(unittest.TestCase):
     def test_the_shared_field_guide_names_both_exceptions(self):
         rule = step("field-guide.md", "### Repo rules that CI does not catch", "### Lint before you commit")
-        self.assertIn("Its only exceptions are a weak test over correct code", rule)
-        self.assertIn("a requested value that already passes its test", rule)
-        self.assertIn("follow the proof and commit steps in the build and review prompts", rule)
+        self.assertIn("Only red-first exceptions:", rule)
+        self.assertIn("weak test over correct code", rule)
+        self.assertIn("requested value, text or default already passes its test", rule)
 
     def test_the_builder_builds_a_repair_of_a_test_or_of_a_value_that_is_right_today(self):
         rule = step("build.md", "4. Red-first:", "5. Break your own work")
