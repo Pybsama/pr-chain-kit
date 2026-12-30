@@ -4371,7 +4371,7 @@ def shared_resume_dispatch(ctx, args):
     ):
         state = restored_saved
     counts = restored.get("counts")
-    if state.get("status") in restart_statuses:
+    if state.get("status") in (*restart_statuses, "NEEDS-PERSON"):
         ctx.counts.clear()
     elif isinstance(counts, dict):
         for name, value in counts.items():

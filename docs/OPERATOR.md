@@ -114,7 +114,7 @@ budgets, or approve merges, and a cross-repository audit log, are future work.
    Resume keeps checking without launching a fixer merely because time passed.
 2. REVIEW (read-only, clean copy at the exact head). Its brief includes the configured required checks and the CI results and run IDs reported for that head. Writes `verdict.md`; line 1 is `PASS` or `FAIL`.
 3. FAIL → FIX (new agent, red-first, commits locally; its brief includes the same head-pinned CI evidence, then the script checks and pushes). Back to 2. Cap: `--max-rounds` (default 4, `flow.json limits.max_rounds`). Only `-1` disables a limit; other negative values do not remove the cap.
-   Per-run workflow counts reset when a fresh chain starts after `RESTING` or another retryable park, `RECOVERY-RETRY`, an older-head gate/CI state, or an unclaimed `BATCH-READY` save. A same-head `WAITING-CI` continuation and recovery from a saved `running` checkpoint keep their counts. The PR-wide agent-run cap continues across runs.
+   Per-run workflow counts reset when a fresh chain starts after `RESTING` or another retryable park, `RECOVERY-RETRY`, a released `NEEDS-PERSON` park, an older-head gate/CI state, or an unclaimed `BATCH-READY` save. A same-head `WAITING-CI` continuation and recovery from a saved `running` checkpoint keep their counts. The PR-wide agent-run cap continues across runs.
    When the controller encounters a base merge conflict, the coordinated fixer receives a pending merge against
    the pinned base in its private checkout. Existing fake test keys on that base do not block the merge, while new secret-like
    content from fixer changes remains blocked. The controller verifies that the fix includes that base before publishing the branch.
@@ -158,6 +158,9 @@ budgets, or approve merges, and a cross-repository audit log, are future work.
    If every failed required job carries GitHub's self-hosted runner lost communication annotation, the chain reruns
    the failed jobs once for that head and waits. A second lost-runner failure parks the PR with that reason; a readable
    test failure after the retry keeps the existing fixer route.
+   Before a CI or batch rerun is sent, the chain reads the workflow run again. If it is already active or green,
+   the chain waits for its result. In shared mode, a refused rerun is reconciled against its run ID and prior attempt;
+   a later attempt confirms the rerun, while an unchanged attempt clears the refused request.
 
 Configured merge-check failures include the exit code and the last output in stdout/stderr write order.
 For a suite of standalone test files, the `python-suite` example in `pr-chain.toml` reports the failing
@@ -196,7 +199,8 @@ before that was recorded, or when it was saved on the board. To keep an old text
   files (`verdict.md` as PR comments, `new-pr-body.md` as the PR body, `Follow-up:` bullets as issues).
   A fixer that ends BLOCKED over GitHub access means the brief is wrong, not the PR.
 - Agents run the local check commands from the project field guide and paste each result line into their
-  report. The script checks only: clean tree, no changelog edit (the `[changelog] forbidden` list), lint
+  report. The script checks only: clean tree, no edit to the configured `[changelog] forbidden` files (the PR's
+  own fragment may be corrected when a finding names it), lint
   on added lines, and for builders a `[changelog] fragment_dir` fragment plus a test file — then pushes.
 - Build and fix worktrees install a Ruff pre-commit hook for staged added Python lines. The field guide
   gives agents the exact command to run; the final gate also tries Ruff's safe fixes before rejecting findings.
