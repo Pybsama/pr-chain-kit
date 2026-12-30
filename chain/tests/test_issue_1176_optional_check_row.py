@@ -1,4 +1,6 @@
 """#1176: a check row without backticks is still a decision, and a rejected verdict is kept."""
+from contextlib import redirect_stdout
+from io import StringIO
 import pathlib
 import unittest
 
@@ -75,9 +77,13 @@ class UnbacktickedRowTest(OptionalCheckReview):
 
     def test_rejected_verdict_is_kept(self):
         first = verdict("none")
-        self.review_brief([first, first])
+        output = StringIO()
+        with redirect_stdout(output):
+            self.review_brief([first, first])
         kept = list(self.pc.WORK.rglob("verdict.rejected.md"))
         self.assertEqual([p.read_text() for p in kept], [first])
+        self.assertIn("verdict rejected", output.getvalue())
+        self.assertIn(OPTIONAL, output.getvalue())
 
     def test_first_rejected_verdict_is_kept_when_retry_writes_none(self):
         first = verdict("none")
