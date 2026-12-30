@@ -91,6 +91,20 @@ class WorkerRefusalGuidanceTest(unittest.TestCase):
             pc._shared_agent_failure("fix", "fixture", 798, outdir, None, message)
         self.assertFalse((self.work / "prs" / "798" / "STATE.json").exists())
 
+    def test_secret_like_refusal_path_is_redacted_from_handoff(self):
+        secret_like_name = "ghp_" + "aB3" * 12
+        message = "isolated worker result was not accepted: worker committed secret-like content at " + secret_like_name
+        outdir = self.work / "prs" / "798" / "attempt"
+        with patch.object(pc, "provider_for_model", return_value=("fixture", {})), patch.object(pc, "ledger"):
+            pc._shared_agent_failure("fix", "fixture", 798, outdir, None, message)
+        state_path = self.work / "prs" / "798" / "STATE.json"
+        saved = json.loads(state_path.read_text(encoding="utf-8"))
+        brief = self.render_saved_prompt("fix.md", PR=798)
+        handoff = pc.scrub(pc.worker_refusal_summary(saved["worker_refusal"]))
+        for text in (state_path.read_text(encoding="utf-8"), (outdir / "err.txt").read_text(encoding="utf-8"), brief, handoff):
+            self.assertNotIn(secret_like_name, text)
+        self.assertIn("[redacted]", handoff)
+
     def test_newline_in_refusal_path_is_saved_and_escaped_in_next_brief(self):
         path = "chain/tests/test_issue_796_\nfixture.py"
         message = "isolated worker result was not accepted: worker committed secret-like content at " + path
