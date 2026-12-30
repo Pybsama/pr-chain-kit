@@ -134,7 +134,7 @@ const STEPS={
   d:'A new agent triages every finding, fixes the cause and its siblings red-first, and commits locally. The script checks the tree and pushes, then Review runs again.',
   r:['Ends FIXED, DISPUTE, BLOCKED <why> or BLOCKED POLICY <why>.','BLOCKED POLICY only when the fix itself needs a forbidden act (history rewrite, force push) or the PR declares an owner-only hold. An agent\'s own slip on a safety rule is never a reason.','Cap: 4 review rounds, then RESTING. Same findings twice in a row: RESTING.','A fixer may dispute a finding the script wrote itself (red CI, a conflict). Escalation decides who is right.']},
  redesign:{t:'Redesign',lane:'stuck',n:['redesign','stuck_report'],sub:'after 6 rests',role:'redesign',prompts:['redesign.md'],
-  d:'A PR that rested 6 times with new findings in one area has a design problem. This agent changes the approach instead of fixing one more finding, then the chain starts at the first review again.',
+  d:'A PR that rested 6 times with new findings in one area, or had 8 consecutive failed reviews or audits across all heads, has a design problem. This agent changes the approach instead of fixing one more finding, then the chain starts at the first review again.',
   r:['It tries twice. After that the PR ends STUCK and the script files an issue with what was tried.']},
  escalate:{t:'Escalation',lane:'stuck',n:[],sub:'run limit, dispute',role:'escalate',prompts:['escalate.md','escalate-dispute.md'],
   d:'Reads the history of a PR and answers CONTINUE or ESCALATE. It is asked when the PR used up max_agent_runs_per_pr, and when a fixer disputes a finding the script wrote itself.',
