@@ -109,11 +109,12 @@ with tempfile.TemporaryDirectory(prefix="compare-runs-") as temp:
     path_commands = {
         "../../escape-low": commands["claude-haiku-low"],
         "..\\escape-low": commands["claude-haiku-low"],
+        "D:escape-low": commands["claude-haiku-low"],
         "safe-low": commands["claude-haiku-low"],
     }
     path_command_file = root / "path-commands.json"
     path_command_file.write_text(json.dumps(path_commands))
-    for ordinal, command_name in enumerate(("../../escape-low", "..\\escape-low")):
+    for ordinal, command_name in enumerate(("../../escape-low", "..\\escape-low", "D:escape-low")):
         path_work = root / f"path-work-{ordinal}"
         path_wtroot = root / f"path-worktrees-{ordinal}"
         try:
@@ -121,10 +122,10 @@ with tempfile.TemporaryDirectory(prefix="compare-runs-") as temp:
                              commands=[command_name, "safe-low"], spend_limit=1.0,
                              command_file=path_command_file)
         except ValueError as exc:
-            assert "path separators" in str(exc)
+            assert "path" in str(exc)
         else:
             assert not (path_work / "escape-low" / "brief.md").exists(), command_name
-            raise AssertionError(f"comparison accepted a path separator in command name: {command_name}")
+            raise AssertionError(f"comparison accepted an unsafe path command name: {command_name}")
         assert not path_work.exists(), path_work
         assert not path_wtroot.exists(), path_wtroot
     with contextlib.redirect_stdout(output):
