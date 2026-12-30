@@ -202,7 +202,8 @@ class World:
         if p["checks"] == "MISSING":
             rollup = []
         return dict(number=n, state=p["state"], title=f"pr {n}", body=p.get("text", f"Fixes #{n}00"), isDraft=p.get("draft", False), headRefName=p["branch"],
-                    headRefOid=p["head"], mergeStateStatus="BEHIND", author={"login": "owner"}, isCrossRepository=False,
+                    headRefOid=p["head"], mergeStateStatus="BEHIND", author={"login": "owner"},
+                    isCrossRepository=p.get("crossRepository", False), updatedAt=p.get("updatedAt"),
                     closingIssuesReferences=[{"number": n * 100}], files=[{"path": "x.py"}], baseRefName=p["base"],
                     statusCheckRollup=rollup, additions=1, deletions=0, labels=[dict(name=x) for x in p.get("labels", [])],
                     url=f"https://github.com/{REPO}/pull/{n}", reviewDecision=p.get("review", "APPROVED"))
@@ -456,6 +457,64 @@ with section("open and land"):
     check("green: cleared", (w.batch(), st(1).get("batch")), ({"pr": None, "queue": [], "held": []}, None))
     check("green: ledger batch-land", [(r["batch"], r["prs"]) for r in ledger_rows("batch-land")], [(900, [1, 2])])
 
+with section("release PR batch hold"):
+    def add_release(w, *, updated_at, cross_repository=False):
+        w.prs[777] = {
+            "number": 777,
+            "state": "OPEN",
+            "head": "f" * 40,
+            "branch": "release/v0.35.0",
+            "checks": "PENDING",
+            "base": "main",
+            "updatedAt": updated_at,
+            "crossRepository": cross_repository,
+        }
+
+    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    w = World()
+    w.pr(1, {"f1.py": "1\n"})
+    pc.batch_step(ARGS)
+    w.prs[900]["checks"] = "SUCCESS"
+    add_release(w, updated_at=now)
+    w.calls.clear()
+    pc.batch_step(ARGS)
+    release_comments = [c[c.index("--body") + 1] for c in w.calls if c[:2] == ("pr", "comment") and c[2] == "900"]
+    check("recent same-repo release holds the batch and explains why",
+          (w.prs[900]["state"], w.lands, len(release_comments), "#777" in release_comments[0] if release_comments else False),
+          ("OPEN", [], 1, True))
+    w.calls.clear()
+    pc.batch_step(ARGS)
+    check("same release does not post the hold comment every lap",
+          len([c for c in w.calls if c[:2] == ("pr", "comment") and c[2] == "900"]), 0)
+
+    for terminal in ("MERGED", "CLOSED"):
+        w = World()
+        w.pr(1, {"f1.py": "1\n"})
+        pc.batch_step(ARGS)
+        w.prs[900]["checks"] = "SUCCESS"
+        add_release(w, updated_at=now)
+        pc.batch_step(ARGS)
+        w.prs[777]["state"] = terminal
+        pc.batch_step(ARGS)
+        check(f"release {terminal.lower()} resumes the batch", (w.prs[900]["state"], len(w.lands)), ("MERGED", 1))
+
+    old = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 25 * 60 * 60))
+    w = World()
+    w.pr(1, {"f1.py": "1\n"})
+    pc.batch_step(ARGS)
+    w.prs[900]["checks"] = "SUCCESS"
+    add_release(w, updated_at=old)
+    pc.batch_step(ARGS)
+    check("release hold expires after 24 hours without an update", (w.prs[900]["state"], len(w.lands)), ("MERGED", 1))
+
+    w = World()
+    w.pr(1, {"f1.py": "1\n"})
+    pc.batch_step(ARGS)
+    w.prs[900]["checks"] = "SUCCESS"
+    add_release(w, updated_at=now, cross_repository=True)
+    pc.batch_step(ARGS)
+    check("release branch from a fork does not hold the batch", (w.prs[900]["state"], len(w.lands)), ("MERGED", 1))
+
 with section("merged elsewhere"):
     w = World(); w.pr(1, {"f1.py": "1\n"}); w.pr(2, {"f2.py": "2\n"})
     pc.batch_step(ARGS)
@@ -496,7 +555,8 @@ with section("batch branch: dropped when closed by hand"):
 with section("land refused"):
     for msg, closed in (("LAND-FAILED: STOP: #900 is BEHIND", True),
                         ("LAND-FAILED: GraphQL: the head branch is not up to date with the base branch", True), ("LAND-FAILED: STOP: approval refused", False)):
-        w = World(); w.pr(1, {"f1.py": "1\n"})
+        w = World()
+        w.pr(1, {"f1.py": "1\n"})
         pc.batch_step(ARGS); w.prs[900]["checks"] = "SUCCESS"
         pc.land = lambda pr, head, reviewer, approve_only=False, m=msg: m
         pc.batch_step(ARGS)
@@ -978,7 +1038,8 @@ with section("M2: a land that keeps failing"):
 
 with section("M3: skipped and neutral checks pass"):
     for result in ("SKIPPED", "NEUTRAL"):
-        w = World(); w.pr(1, {"f1.py": "1\n"})
+        w = World()
+        w.pr(1, {"f1.py": "1\n"})
         pc.batch_step(ARGS); w.prs[900]["checks"] = result
         pc.batch_step(ARGS)
         check(f"M3 ({result}): the batch lands", ([p for p, _, _ in w.lands], st(1)["status"]), ([900], "MERGED"))
@@ -1014,8 +1075,49 @@ with section("M3: checks that never finish"):
               (early, w.prs[900]["state"], [f"checks did not finish in {limit} min" in r for r in closes(w)], st(1)["status"]),
               ("OPEN", "CLOSED", [True], "BATCH-READY"))
 
+with section("M3: a check that is still running is not a slow batch (#1001)"):
+    limit, most = pc.LIM["ci_wait_max_minutes"], pc.LIM.get("batch_ci_max_minutes", 360)
+
+    def stamp(ago):
+        return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - ago * 60))
+
+    def checks(status, ago):
+        return [{"name": c, "status": status, "conclusion": "", "startedAt": stamp(ago), "completedAt": stamp(ago)}
+                for c in REQUIRED]
+
+    for name, status, ago, age, state in (
+            ("running past the wait", "IN_PROGRESS", limit, limit + 5, "OPEN"),
+            ("started late but within its run limit", "IN_PROGRESS", 1, most + 5, "OPEN"),
+            ("a job finished just now", "COMPLETED", 1, limit + 5, "OPEN"),
+            ("queued, never started", "QUEUED", limit + 5, limit + 5, "CLOSED"),
+            ("running past the most", "IN_PROGRESS", most + 5, most + 5, "CLOSED")):
+        w = World()
+        w.pr(1, {"f1.py": "1\n"})
+        pc.batch_step(ARGS)
+        rollup = checks(status, ago)
+        if status == "COMPLETED":  # one job is done, the aggregate has not started yet
+            rollup = [dict(rollup[0], name="a job", conclusion="SUCCESS")]
+        w.prs[900]["rollup"] = rollup
+        age_batch(w, age)
+        pc.batch_step(ARGS)
+        check(f"M3 (#1001, {name}): batch is {state}, strikes only when closed",
+              (w.prs[900]["state"], bool(st(1).get("batch_strikes"))), (state, state == "CLOSED"))
+
+    w = World()
+    w.pr(1, {"f1.py": "1\n"})
+    pc.batch_step(ARGS)
+    rollup = checks("QUEUED", limit + 5)
+    rollup.append({"name": "optional/deploy", "status": "IN_PROGRESS", "startedAt": stamp(5)})
+    w.prs[900]["rollup"] = rollup
+    age_batch(w, limit + 5)
+    pc.batch_step(ARGS)
+    check("M3 (#1001): optional running check does not hold queued required checks",
+          (w.prs[900]["state"], bool(st(1).get("batch_strikes"))), ("CLOSED", True))
+
 with section("M3: land() marks the batch land"):
-    w = World(); w.pr(1, {"f1.py": "1\n"}); pc.land = ORIG["land"]
+    w = World()
+    w.pr(1, {"f1.py": "1\n"})
+    pc.land = ORIG["land"]
     pc.SHARED_BATCH_PUBLISHER = guard(w, [1])
     pc.batch_save(dict(pr=900, heads={}, queue=[], held=[]))
     ran = []

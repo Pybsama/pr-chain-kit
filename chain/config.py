@@ -306,6 +306,10 @@ class Cfg:
         if not shared_config.is_finite_number(turn) or not 0 <= turn <= 900:  # the landing script itself is stopped after 1500 s
             raise SystemExit(f"settings [land] merge_bot_wait_seconds = {turn!r}: it must be a number from 0 to 900")
         self.merge_bot_wait_seconds = float(turn)
+        confirm_wait = land.get("merge_confirm_wait_seconds", 30)
+        if not shared_config.is_finite_number(confirm_wait) or not 0 <= confirm_wait <= 300:
+            raise SystemExit(f"settings [land] merge_confirm_wait_seconds = {confirm_wait!r}: it must be a number from 0 to 300")
+        self.merge_confirm_wait_seconds = float(confirm_wait)
         self.batch_branch_prefix = str(land.get("batch_branch_prefix") or "merge-flow/batch")
         # only a value from the file is checked: loading the defaults needs no git
         if land.get("batch_branch_prefix") and subprocess.run(
@@ -334,7 +338,7 @@ class Cfg:
         require_sandbox = agent.get("require_sandbox", True)
         if not isinstance(require_sandbox, bool):
             raise SystemExit("settings [agent].require_sandbox must be a boolean")
-        self.require_sandbox = require_sandbox  # reviewers refuse to start without sandbox-exec
+        self.require_sandbox = require_sandbox  # host-runner only; container reviewers use Docker isolation
         self.recover_runs = agent.get("recover_runs", False) is True  # persist stage process identity for crash recovery
         self.sandbox_profiles = _sandbox_profiles(agent.get("sandbox_profiles", {}),
                                                   runner_type=self.runner.get("type", "local"))
@@ -618,8 +622,13 @@ def updates_check_interval_seconds() -> int:
 
 
 def prompt_file(name: str) -> Path:
-    """The prompt the chain uses: the user's edited copy when there is one, else the kit's."""
+    """The prompt the chain uses: the user's edited copy when there is one, else the installed kit's (#1041)."""
     return SHARED_PROMPTS[name]
+
+
+def prompt_copy(name: str) -> Path:
+    """Where an edit of this prompt is saved: the copy beside the configuration, never the kit's own file."""
+    return shared_config.relative_file(CFG_PATH.parent, SHARED_CONFIG["prompts"]["templates"][name.removesuffix(".md")])
 
 
 def prompt_names() -> list:

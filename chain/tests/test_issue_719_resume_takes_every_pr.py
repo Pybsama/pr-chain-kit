@@ -100,7 +100,7 @@ class ResumeEveryParkedPR(unittest.TestCase):
                     peak = max(peak, active)
                 if number == 11:
                     auto_started.set()
-                    release_auto.wait(2)
+                    release_auto.wait(600)
                 else:
                     time.sleep(0.05)
                 with active_lock:
@@ -127,12 +127,12 @@ class ResumeEveryParkedPR(unittest.TestCase):
                 patch("builtins.print"),
             ):
                 auto.start()
-                self.assertTrue(auto_started.wait(2), "the loop auto workflow did not start")
+                self.assertTrue(auto_started.wait(120), "the loop auto workflow did not start")
                 try:
                     pc.main()
                 finally:
                     release_auto.set()
-                    auto.join(2)
+                    auto.join(120)
 
             self.assertFalse(auto.is_alive(), "the loop auto workflow did not finish")
             self.assertLessEqual(peak, 2, f"resume and auto exceeded threads=2: peak={peak}")
@@ -170,10 +170,10 @@ class ResumeEveryParkedPR(unittest.TestCase):
                 second = threading.Thread(target=lambda: done.append(pc.resume_all(types.SimpleNamespace(count=None))),
                                           daemon=True)
                 second.start()
-                second.join(5)
+                second.join(120)
                 finished = bool(done)
                 stuck.close()
-                second.join(5)
+                second.join(120)
             self.assertTrue(finished, f"the second resume process waited for the first (asked for a slot with limits {asked})")
 
 

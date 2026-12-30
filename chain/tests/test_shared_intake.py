@@ -60,6 +60,20 @@ class SharedIntakeTest(unittest.TestCase):
 
         self.assertFalse(selected and selected.get("number") == 34 and selected.get("handoff_retry"))
 
+    def test_blocked_handoff_retry_keeps_the_repro_mark(self):
+        _parked, remote = self.handoff_parked_issue()
+        self.add_pr(6, "high", links=[34])
+        self.add_issue(34, "ready", "bug", "status/needs-repro")
+        self.bodies[34] = "## Root cause\nThe cache key is stale."
+        self.blockers[34] = [{"number": 42, "state": "OPEN"}]
+
+        with patch.object(shared_steps, "_read_remote_checkpoint", return_value=remote):
+            selected = shared_steps._choose(self.ctx)
+
+        self.assertFalse(selected and selected.get("number") == 34 and selected.get("handoff_retry"))
+        self.assertEqual(self.issues[-1]["labels"], ["ready", "bug", "status/needs-repro"])
+        self.assertFalse(any("--remove-label" in call for call in self.label_updates), self.label_updates)
+
     def test_dependency_read_failure_fails_closed_and_logs_retry_reason(self):
         self.add_issue(671, "ready")
         self.blockers[671] = RuntimeError("dependency API unavailable")
@@ -323,6 +337,7 @@ class SharedIntakeTest(unittest.TestCase):
             ),
             log=self.logs.append,
             sh=self.issue_edit,
+            github=SimpleNamespace(run=lambda args, **kwargs: self.issue_edit("gh", *args, **kwargs)),
         )
         self.pc.STOPFILE = self.root / "STOP"
         self.pick = {"eligible_labels": ["ready"], "blocked_labels": ["blocked"],
