@@ -237,6 +237,16 @@ def test_shared_claim_spec_heading_names_running_workflow():
     assert "the kit runs the workflow" in content
 
 
+def test_redesign_card_explains_failed_review_trigger():
+    flow = json.loads((ROOT / "chain" / "flow.json").read_text(encoding="utf-8"))
+    threshold = flow["limits"]["redesign_after_fails"]["value"]
+    assert re.search(
+        rf"\b{threshold}\s+consecutive\s+failed\s+reviews?\s+or\s+audits?\b",
+        CARDS["redesign"],
+        re.IGNORECASE,
+    ), f"Redesign card does not explain its {threshold}-failure route: {CARDS['redesign']}"
+
+
 if __name__ == "__main__":
     test_every_step_of_the_program_is_on_exactly_one_card()
     test_every_model_role_is_on_a_card()
@@ -248,4 +258,5 @@ if __name__ == "__main__":
     test_every_card_is_in_one_lane()
     test_foreign_platform_ci_failures_show_person_hold_on_both_cards()
     test_shared_claim_spec_heading_names_running_workflow()
+    test_redesign_card_explains_failed_review_trigger()
     print("the Wiki diagram covers the program")
