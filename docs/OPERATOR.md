@@ -122,8 +122,8 @@ budgets, or approve merges, and a cross-repository audit log, are future work.
 5. UI PRs only (when `[ui] enabled`): a scratch app stack (the `[ui] stack_script`), then a vision review
    by a fresh agent whose brief carries a block about this one PR. Line 1 of `ui-verdict.md` is `PASS`,
    `FAIL` or `STACK-BROKEN`; `NOT-SHOWN` is treated as no verdict and retried. FAIL → UI fixer and only the vision review reruns (cap `max_ui`, 3). A fixer dispute triggers one same-head vision review with its evidence in the current run; a second dispute at that head rests. PASS →
-   blank, unreadable, or malformed screenshots (including PNGs with extra decompressed image data) are re-shot once; if any remain, UI review ends `UI-NO-VERDICT` and no human-gate comment is posted. Otherwise
-   the screenshots are posted on the PR and it waits for a person (`AWAIT-HUMAN`). A retry at the same
+   blank, unreadable, or malformed screenshots (including PNGs with extra decompressed image data) are re-shot once; transparent grayscale samples do not count as visible colors. If any remain, UI review ends `UI-NO-VERDICT` and no human-gate comment is posted. Otherwise
+   the screenshots are posted on the PR and it waits for a person (`AWAIT-HUMAN`). The comment lists the image count and widths from the PNG headers and shows any `Not shot:` states as `Not shown:` below the images. A retry at the same
    head keeps the existing gate comment if it still exists; a deleted comment is replaced. A GitHub rate-limit
    error during `resume` leaves the waiting state in place for the next pass. Comments, reviews and inline
    comments containing `<!-- agent-note -->` are ignored as agent notes. If a fixer disputes human feedback
@@ -194,6 +194,10 @@ A new configuration gets a copy of every text. A copy that nobody edited is only
 corrections of a release reach the agents. A copy counts as edited when it differs from what was copied and from every text released
 before that was recorded, or when it was saved on the board. To keep an old text on purpose, save it on the board's `/wiki` page.
 
+Brief assembly adds the secret-like fixture rule to build, fix, review-fix and redesign briefs even when a saved prompt predates it.
+When an isolated worker rejects a result for secret-like content, the issue or PR state keeps the reason and changed file name;
+the next committer brief includes those details without copying the rejected text.
+
 - Agents have no GitHub access on purpose: they run with a full shell and approvals off, so the script
   strips `GH_TOKEN`/`GITHUB_TOKEN` and points `GH_CONFIG_DIR` at an empty folder. The script posts their
   files (`verdict.md` as PR comments, `new-pr-body.md` as the PR body, `Follow-up:` bullets as issues).
@@ -239,6 +243,8 @@ Batch landing supports GitHub SSH remotes with explicit ports, such as
 | `FETCH-FAILED` | the remote fetch of the PR head failed before its worktree was made: the head is not in the clone yet, or the remote did not answer | nothing: `pick` hands it out again at the same head, 3 times per head; the `fetch-failed` line in `ledger.jsonl` holds the git error |
 | `NOT-OURS` | the PR author is not in `[accounts] authors` | never touched by design |
 | `MERGED` | done | nothing |
+
+If a required batch check waits on a queued GitHub Actions job with no assigned runner, the chain keeps that batch open after the normal wait limit and comments once with the job's requested runner labels. It does not add a strike or plan the same batch again while waiting.
 
 In batch mode, a green batch waits while an open PR from this repository with a `release/*` head was updated in the
 last 24 hours. The batch PR gets a comment naming the release PR, and each `resume` checks again. The batch can land
@@ -315,6 +321,8 @@ pr-chain path                 # where the kit's own files live
 The loop refreshes the board's read-only diagnostic snapshot every five minutes. The Problems section shows its age,
 hides old waiting-for-person findings while the snapshot is stale, and reports when the last refresh failed. Running
 `pr-chain doctor` without `--read-only` keeps its existing state repair, label cleanup, notification, and worktree cleanup behavior.
+
+Comparison command names must not contain `/` or `\`; invalid names are rejected before comparison files or worktrees are created.
 
 `resume` takes every eligible parked PR. `--count N` limits the pass to N of them, lowest number first; interrupted runs come last. `--count 0` skips resume work.
 A PR parked before its review (also `WAITING-CI`) is not reviewed inside the pass: `resume` looks at its checks once, marks the head whose checks have
@@ -643,7 +651,7 @@ the open-issue summary estimates fetched open issues before work begins.
 
 ## Stable release updates
 
-Releases come out nightly. `.github/workflows/nightly.yml` runs at 02:00 Mountain time (and on demand from the Actions tab): when `main` moved since the last `vX.Y.Z` tag and its full test suite passes, it publishes the next version as a GitHub release. The version is one patch step past the last tag, or the newer version `chain/migrations.json` declares for a planned minor or breaking release. Its notes are the `changes/` fragments added since the last release. The release commit only bumps `pr_chain_kit/__init__.py` and is reachable from its tag, not from `main`. PyPI publishing runs only from a hand-pushed tag and only when the repository variable `PYPI_PUBLISH` is `true`.
+Releases come out nightly. `.github/workflows/nightly.yml` has scheduled starts at 07:23, 08:23 and 09:23 UTC, staggered off the hour to reduce start delays, and can also run on demand from the Actions tab. A scheduled run skips when the newest release is less than 12 hours old, so repeated starts publish at most one release; an on-demand run is not held by that age check. When `main` moved since the last `vX.Y.Z` tag and its full test suite passes, the workflow publishes the next version as a GitHub release. The version is one patch step past the last tag, or the newer version `chain/migrations.json` declares for a planned minor or breaking release. Its notes are the `changes/` fragments added since the last release. The release commit only bumps `pr_chain_kit/__init__.py` and is reachable from its tag, not from `main`. PyPI publishing runs only from a hand-pushed tag and only when the repository variable `PYPI_PUBLISH` is `true`.
 
 Updates default off and require an explicit managed installation. Ordinary checkouts, `uvx`, `uv tool`, and `pipx`
 installs are unsupported for automatic replacement and remain untouched. Create a separate managed installation,
