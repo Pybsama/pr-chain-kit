@@ -209,7 +209,14 @@ def direct_req(path, method="GET", body=None, origin=None):
     return status, "application/json", json.dumps(data)
 
 
+def check_update_archive_has_doctor_report():
+    path = "maarco-pr-chain-kit-fixture/chain/doctor_report.py"
+    with tarfile.open(fileobj=io.BytesIO(make_archive()), mode="r:gz") as release:
+        assert path in release.getnames(), "update fixture must package doctor_report.py"
+
+
 def main():
+    check_update_archive_has_doctor_report()
     original_latest = updates.latest_release
     srv = None
     try:
