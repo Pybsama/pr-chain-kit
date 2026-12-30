@@ -18,6 +18,7 @@ import re
 import subprocess
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,6 +34,27 @@ def git(*args, root=ROOT):
 def latest_tag(root=ROOT):
     tags = [t for t in git("tag", "--list", "v*.*.*", root=root).split() if TAG.match(t)]
     return max(tags, key=lambda t: tuple(map(int, TAG.match(t).groups())), default="")
+
+
+def tag_created_at(tag, root=ROOT):
+    # Lightweight tags have no embedded timestamp; scheduled workflows supply the release publication time.
+    published_at = os.environ.get("PR_CHAIN_RELEASE_PUBLISHED_AT", "")
+    if published_at:
+        try:
+            return int(published_at)
+        except ValueError:
+            return int(datetime.fromisoformat(published_at).timestamp())
+    has_local_tag_time = os.environ.get("PR_CHAIN_RELEASE_METADATA_LOADED") != "1"
+    is_lightweight_tag = git("cat-file", "-t", tag, root=root) == "commit"
+    if has_local_tag_time and is_lightweight_tag:
+        ref_path = Path(git("rev-parse", "--git-path", f"refs/tags/{tag}", root=root))
+        if not ref_path.is_absolute():
+            ref_path = root / ref_path
+        try:
+            return int(ref_path.stat().st_mtime)
+        except OSError:
+            pass
+    return int(git("for-each-ref", "--format=%(creatordate:unix)", f"refs/tags/{tag}", root=root))
 
 
 def is_nightly_release(tag, root=ROOT):
@@ -82,7 +104,7 @@ def plan(root=ROOT, event_name=None):
         return {"skip": True, "why": f"nothing merged since {tag}", "tag": tag, "base": base}
     event_name = event_name or os.environ.get("GITHUB_EVENT_NAME", "")
     if event_name == "schedule" and tag:
-        released_at = int(git("for-each-ref", "--format=%(creatordate:unix)", f"refs/tags/{tag}", root=root))
+        released_at = tag_created_at(tag, root)
         if time.time() - released_at < 12 * 60 * 60:
             return {"skip": True, "why": f"newest release {tag} is less than 12 hours old", "tag": tag, "base": base}
     version = next_version(tag, root)
