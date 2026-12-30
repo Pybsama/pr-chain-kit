@@ -146,6 +146,41 @@ class DoctorFreshness(unittest.TestCase):
             self.assertNotIn(42, active)
             self.assertIn(43, active)
 
+    def test_board_state_exposes_diagnostic_metadata(self):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(board, "WORK", Path(tmp)),
+            patch.object(board, "refresh_pick"),
+            patch.object(board, "pick_cache", {"rows": [], "at": time.time(), "busy": False, "valid": True}),
+            patch.object(board, "_procs", return_value=[]),
+            patch.object(board, "log_lines", return_value=[]),
+            patch.object(board, "ledger_rows", return_value=[]),
+            patch.object(board, "model_limit_rows", return_value=[]),
+            patch.object(board, "read_threads", return_value={}),
+            patch.object(board, "spend", return_value={
+                "today": 0,
+                "today_usd": 0,
+                "today_runs": 0,
+                "today_missing": 0,
+                "by_end": {},
+                "by_end_usd": {},
+            }),
+            patch.object(board.shared_activity, "live_runs", return_value=[]),
+            patch.object(board.procs, "proc_cwds", return_value={}),
+            patch.object(board.github, "paused_until", return_value=None),
+        ):
+            work = Path(tmp)
+            stamp = "2026-12-26T09:37:38"
+            report = work / "doctor.json"
+            report.write_text(json.dumps({"ts": stamp, "rows": []}))
+            stale = time.time() - doctor_report.REFRESH_INTERVAL_SECONDS - 1
+            os.utime(report, (stale, stale))
+            state = board.state()
+
+            self.assertEqual(state["problems_ts"], stamp)
+            self.assertGreaterEqual(state["problems_age_seconds"], doctor_report.REFRESH_INTERVAL_SECONDS)
+            self.assertTrue(state["problems_stale"])
+
     def test_malformed_needs_you_pr_values_are_filtered(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
