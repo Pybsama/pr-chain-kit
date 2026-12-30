@@ -93,6 +93,19 @@ class WorkerRefusalGuidanceTest(unittest.TestCase):
         brief = self.render_saved_prompt("build.md", ISSUE=799)
         self.assertIn(r"test_issue_796_\nfixture.py", brief)
 
+    def test_long_and_backtick_refusal_paths_remain_exact(self):
+        paths = (
+            "nested/" * 35 + "unique-secret-refused-fixture.py",
+            "chain/tests/refused`fixture.py",
+        )
+        for path in paths:
+            with self.subTest(path=path):
+                refusal = {"reason": "secret-like content", "path": path}
+                pc.remember_worker_refusal(800, refusal)
+                brief = self.render_saved_prompt("fix.md", PR=800)
+                self.assertIn(path, brief)
+                self.assertIn(path, pc.worker_refusal_summary(refusal))
+
     def test_runtime_assembled_fixture_is_allowed_but_complete_literal_is_refused(self):
         assembled_source = 'key = "ghp_" + "aB3" * 12\n'
         shared_checkpoint._check_content("fixture.py", "100644", assembled_source.encode(), 1024)
