@@ -4194,9 +4194,9 @@ def missing_optional_check_reviews(verdict, attention, issue_text=""):
     def issue_names_check(name):
         escaped_name = re.escape(name)
         for line in issue_text.splitlines():
-            if re.search(rf"`{escaped_name}`", line, flags=re.IGNORECASE):
+            if re.search(rf"`{escaped_name}`", line, flags=re.IGNORECASE | re.ASCII):
                 return True
-            match = re.search(rf"(?<![\w.-]){escaped_name}(?![\w.-])", line, flags=re.IGNORECASE)
+            match = re.search(rf"(?<![\w.-]){escaped_name}(?![\w.-])", line, flags=re.IGNORECASE | re.ASCII)
             if match:
                 nearby = line[max(0, match.start() - 40):match.end() + 40]
                 if re.search(r"\b(?:check|job|workflow|status)\b", nearby, flags=re.IGNORECASE):
@@ -4211,12 +4211,12 @@ def missing_optional_check_reviews(verdict, attention, issue_text=""):
             r"(?=\s*(?:[:—–]|$)|\s+\(optional check run\)(?=\s*(?:[:—–,]|$))"
             r"|\s+(?:-\s|(?:check|job|failure|failed|red|is|was)\b))",
             line,
-            flags=re.IGNORECASE,
+            flags=re.IGNORECASE | re.ASCII,
         ))
 
     def is_row_for(line, name):
         """A row is for a check when it backticks the name or starts with the longest matching name."""
-        if re.search(rf"`{re.escape(name)}`", line, flags=re.IGNORECASE):
+        if re.search(rf"`{re.escape(name)}`", line, flags=re.IGNORECASE | re.ASCII):
             return True
         if not row_starts_with(line, name):
             return False
@@ -4251,7 +4251,7 @@ def missing_optional_check_reviews(verdict, attention, issue_text=""):
         if (issue_named or pr_caused) and not base_failure:
             failed_with_finding = (verdict.splitlines()[0:1] == ["FAIL"] and any(
                 re.match(r"\s*-\s+P[012]\b", line)
-                and re.search(rf"(?<![\w./-]){re.escape(name)}(?![\w/-])", line, flags=re.IGNORECASE)
+                and re.search(rf"(?<![\w./-]){re.escape(name)}(?![\w/-])", line, flags=re.IGNORECASE | re.ASCII)
                 for line in findings))
             if not failed_with_finding:
                 missing.append(item["name"])
