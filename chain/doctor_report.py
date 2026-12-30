@@ -66,8 +66,11 @@ def age_label(seconds: int | None) -> str:
     return f"{seconds // 86400}d"
 
 
-def board_snapshot(work: Path, now: float | None = None) -> dict:
+def board_snapshot(work: Path, now: float | None = None, open_prs: set[int] | None = None) -> dict:
     result = snapshot(work, now)
+    current_open_prs = open_prs or set()
+    result["rows"] = [row for row in result["rows"]
+                      if row.get("kind") != "needs-you" or row.get("pr") in current_open_prs]
     current = time.time() if now is None else now
     attempted = result["refresh"].get("attempted_at") or 0
     try:

@@ -63,7 +63,7 @@ CHAIN = str(ROOT / "bin" / "pr-chain")
 LOGS = [WORK / "logs" / "loop.log"]
 STEPS = ["Update Branch", "Review", "Fix", "Audit", "UI Review", "Human Gate", "CI", "Merge"]
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
-pick_cache = {"at": 0, "rows": [], "busy": False}
+pick_cache = {"at": 0, "rows": [], "busy": False, "valid": False}
 VENDOR = ROOT / "vendor" / "three"
 vendor_cache = {}
 
@@ -851,16 +851,20 @@ def refresh_pick():
 
     def work():
         try:
-            out = subprocess.run([sys.executable, "-B", CHAIN, "pick", "--all"], capture_output=True, text=True, timeout=120).stdout
+            result = subprocess.run([sys.executable, "-B", CHAIN, "pick", "--all"],
+                                    capture_output=True, text=True, timeout=120)
+            if result.returncode:
+                raise RuntimeError("open PR list refresh failed")
             rows = []
-            for ln in out.splitlines():
+            for ln in result.stdout.splitlines():
                 m = re.match(r"^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(.*)$", ln)
                 if m:
                     rows.append(dict(pr=int(m.group(1)), size=int(m.group(2)), state=m.group(3), ui=m.group(4) == "UI",
                                      author=m.group(5), owner=m.group(6).strip()))
             pick_cache["rows"] = rows
+            pick_cache["valid"] = True
         except (Exception, github.Limited):
-            pass
+            pick_cache["valid"] = False
         pick_cache["at"] = time.time()
         pick_cache["busy"] = False
     threading.Thread(target=work, daemon=True).start()
@@ -1277,7 +1281,12 @@ def state(pick_pr=None):
     sp = spend()
     out["tok"] = dict(today=sp["today"], usd=None if sp["today_usd"] is None else round(sp["today_usd"], 2),
                        runs=sp["today_runs"], missing=sp["today_missing"])
-    diagnostic = doctor_report.board_snapshot(WORK)
+    picks_current = (pick_cache.get("valid", pick_cache["at"] > 0) and not pick_cache["busy"]
+                     and time.time() - pick_cache["at"] < 180)
+    open_prs = {row["pr"] for row in pick_cache["rows"]
+                if picks_current and isinstance(row, dict) and isinstance(row.get("pr"), int)
+                and not isinstance(row.get("pr"), bool)}
+    diagnostic = doctor_report.board_snapshot(WORK, open_prs=open_prs)
     out["problems"] = diagnostic["rows"]
     out["problems_ts"] = diagnostic["ts"]
     out["problems_age_seconds"] = diagnostic["age_seconds"]
