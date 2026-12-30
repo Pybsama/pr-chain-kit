@@ -33,7 +33,7 @@ def commit(msg, **files):
     sh("git", "add", "-A")
     sh("git", "commit", "-qm", msg)
 
-def repo_with_release_aged(hours):
+def repo_with_release_aged(hours, annotated_tag=False):
     root = pathlib.Path(tempfile.mkdtemp(prefix="nightly-age--"))
 
     def run(*args, command_env=env):
@@ -57,13 +57,19 @@ def repo_with_release_aged(hours):
         "pr_chain_kit/__init__.py": '__version__ = "0.1.0"\n',
         "chain/migrations.json": '{"releases": []}\n',
     }, release_env)
-    run("git", "tag", "v0.1.0")
+    if annotated_tag:
+        run("git", "tag", "-a", "v0.1.0", "-m", "release")
+    else:
+        run("git", "tag", "v0.1.0")
     make_commit("change after release", {"README.md": "new change\n"})
     return root
 
 
 recent_release = repo_with_release_aged(11)
 older_release = repo_with_release_aged(13)
+recent_annotated_tag = repo_with_release_aged(20, annotated_tag=True)
+check("scheduled run skips with a recent annotated tag on an older commit",
+      nr.plan(recent_annotated_tag, event_name="schedule")["skip"], True)
 previous_event = os.environ.get("GITHUB_EVENT_NAME")
 try:
     os.environ["GITHUB_EVENT_NAME"] = "schedule"
