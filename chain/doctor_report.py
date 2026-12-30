@@ -1,0 +1,99 @@
+"""Shared freshness rules for the board's read-only doctor report."""
+from __future__ import annotations
+
+import json
+import math
+import time
+from pathlib import Path
+
+REFRESH_INTERVAL_SECONDS = 300
+REFRESH_STATUS_NAME = "doctor-refresh.json"
+
+
+def snapshot_mtime(work: Path) -> float:
+    try:
+        return (work / "doctor.json").stat().st_mtime
+    except OSError:
+        return 0.0
+
+
+def snapshot_age(work: Path, now: float | None = None) -> int | None:
+    stamp = snapshot_mtime(work)
+    if not stamp:
+        return None
+    return max(0, int((time.time() if now is None else now) - stamp))
+
+
+def refresh_status(work: Path) -> dict:
+    try:
+        data = json.loads((work / REFRESH_STATUS_NAME).read_text())
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def last_attempt(work: Path) -> float:
+    try:
+        stamp = float(refresh_status(work).get("attempted_at") or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    return stamp if math.isfinite(stamp) and stamp >= 0 else 0.0
+
+
+def snapshot(work: Path, now: float | None = None) -> dict:
+    try:
+        data = json.loads((work / "doctor.json").read_text())
+    except (OSError, ValueError):
+        data = {}
+    valid = isinstance(data, dict) and isinstance(data.get("rows"), list)
+    rows = data.get("rows", []) if valid else []
+    rows = [row for row in rows if isinstance(row, dict)]
+    age = snapshot_age(work, now) if valid else None
+    return {"rows": rows, "ts": data.get("ts") if isinstance(data, dict) else None,
+            "age_seconds": age, "stale": age is None or age >= REFRESH_INTERVAL_SECONDS,
+            "refresh": refresh_status(work)}
+
+
+def age_label(seconds: int | None) -> str:
+    if seconds is None:
+        return "never"
+    if seconds < 60:
+        return f"{seconds}s"
+    if seconds < 3600:
+        return f"{seconds // 60}m"
+    if seconds < 86400:
+        return f"{seconds // 3600}h"
+    return f"{seconds // 86400}d"
+
+
+def board_snapshot(work: Path, now: float | None = None) -> dict:
+    result = snapshot(work, now)
+    attempted = result["refresh"].get("attempted_at") or 0
+    try:
+        failed = result["refresh"].get("status") == "failed" and float(attempted) > snapshot_mtime(work)
+    except (TypeError, ValueError):
+        failed = False
+    if result["stale"]:
+        result["rows"] = [row for row in result["rows"] if row.get("kind") != "needs-you"]
+        what = (f"Diagnostic snapshot is {age_label(result['age_seconds'])} old; waiting-for-person findings are hidden"
+                if result["age_seconds"] is not None else "No diagnostic snapshot is available; waiting-for-person findings are hidden")
+        action = "refresh in progress" if result["refresh"].get("status") == "running" else "refresh scheduled"
+        if failed:
+            code = result["refresh"].get("return_code")
+            action = f"last refresh failed (exit {code}); retry scheduled" if code is not None else "last refresh failed; retry scheduled"
+        result["rows"].insert(0, {"kind": "diagnostics-stale", "what": what, "action": action})
+    elif failed:
+        age = age_label(result["age_seconds"])
+        code = result["refresh"].get("return_code")
+        action = f"retry scheduled (exit {code})" if code is not None else "retry scheduled"
+        result["rows"].append({"kind": "diagnostics-refresh-failed",
+                                "what": f"Last diagnostic refresh failed; snapshot is {age} old", "action": action})
+    result["refresh_failed"] = failed
+    return result
+
+
+def refresh_due(work: Path, now: float, last_attempt: float, in_flight: bool) -> bool:
+    if in_flight:
+        return False
+    last = max(snapshot_mtime(work), last_attempt)
+    return now - last >= REFRESH_INTERVAL_SECONDS

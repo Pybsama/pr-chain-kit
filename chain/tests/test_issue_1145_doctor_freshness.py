@@ -1,0 +1,157 @@
+"""#1145: scheduled board diagnostics stay read-only and visibly fresh."""
+import fixture_config  # noqa: I001
+import importlib.machinery
+import importlib.util
+import json
+import os
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+os.environ["PR_CHAIN_CONFIG"] = fixture_config.path()
+
+
+def load(name, path):
+    loader = importlib.machinery.SourceFileLoader(name, str(path))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    return module
+
+
+pc = load("issue1145_chain", ROOT / "bin/pr-chain")
+loop = load("issue1145_loop", ROOT / "bin/pr-chain-loop")
+doctor_report = pc.doctor_report
+
+
+class DoctorFreshness(unittest.TestCase):
+    def test_report_only_does_not_repair_state_or_clean_worktrees(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            state_dir = work / "prs" / "1"
+            state_dir.mkdir(parents=True)
+            state_path = state_dir / "STATE.json"
+            state_path.write_text(json.dumps({"status": "AWAIT-HUMAN", "head": "head"}))
+            original_state = state_path.read_bytes()
+
+            class Client:
+                @staticmethod
+                def prs(**_kwargs):
+                    return []
+
+            forbidden = AssertionError("report-only doctor attempted a repair or cleanup")
+            with (patch.object(pc, "WORK", work), patch.object(pc, "DOCTOR", work / "doctor.json"),
+                  patch.object(pc, "pr_state_files", return_value=[state_path]), patch.object(pc, "gh_client", return_value=Client()),
+                  patch.object(pc.chain_engine, "workflow_differences", return_value=[]), patch.object(pc, "system_temp_warning", return_value=None),
+                  patch.object(pc, "github_lines", return_value=[]), patch.object(pc, "loop_alive", return_value=True),
+                  patch.object(pc, "build_history", return_value=[]), patch.object(pc, "set_state", side_effect=forbidden),
+                  patch.object(pc, "cleanup_pr", side_effect=forbidden), patch.object(pc, "run_janitor", side_effect=forbidden),
+                  patch.object(pc, "migrate_build_failure", side_effect=forbidden), patch.object(pc, "sh", side_effect=forbidden),
+                  patch.object(pc, "ledger", side_effect=forbidden)):
+                rows = pc.doctor(report_only=True)
+
+            self.assertEqual(state_path.read_bytes(), original_state)
+            self.assertTrue(state_dir.exists())
+            self.assertTrue(any(row["kind"] == "stale-state" and row["action"] == "not changed (report only)" for row in rows))
+            self.assertTrue((work / "doctor.json").is_file())
+            status = doctor_report.refresh_status(work)
+            self.assertEqual((status["status"], status["return_code"]), ("success", 0))
+
+    def test_old_snapshot_hides_actionable_rows_and_shows_age(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            report = work / "doctor.json"
+            report.write_text(json.dumps({"ts": "2026-12-26T09:37:38", "rows": [
+                {"pr": 3456, "kind": "needs-you", "what": "AWAIT-HUMAN", "action": "none"},
+                {"kind": "workflow-differs", "what": "workflow differs", "action": "none"},
+            ]}))
+            now = time.time()
+            stale = now - doctor_report.REFRESH_INTERVAL_SECONDS - 1
+            os.utime(report, (stale, stale))
+            snapshot = doctor_report.board_snapshot(work, now=now)
+
+            self.assertTrue(snapshot["stale"])
+            self.assertEqual(snapshot["age_seconds"], doctor_report.REFRESH_INTERVAL_SECONDS + 1)
+            self.assertNotIn("needs-you", [row["kind"] for row in snapshot["rows"]])
+            stale_row = next(row for row in snapshot["rows"] if row["kind"] == "diagnostics-stale")
+            self.assertIn("5m old", stale_row["what"])
+            self.assertEqual(snapshot["rows"][0]["kind"], "diagnostics-stale")
+
+    def test_snapshot_without_rows_is_invalid_and_never_current(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            report = work / "doctor.json"
+            report.write_text(json.dumps({"ts": "old schema"}))
+            snapshot = doctor_report.board_snapshot(work, now=time.time())
+
+            self.assertTrue(snapshot["stale"])
+            self.assertIsNone(snapshot["age_seconds"])
+            self.assertEqual(snapshot["rows"][0]["kind"], "diagnostics-stale")
+            self.assertIn("No diagnostic snapshot is available", snapshot["rows"][0]["what"])
+
+    def test_failed_refresh_is_visible_even_while_last_snapshot_is_fresh(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            report = work / "doctor.json"
+            report.write_text(json.dumps({"ts": "fresh", "rows": []}))
+            now = time.time()
+            fresh = now - 60
+            os.utime(report, (fresh, fresh))
+            (work / doctor_report.REFRESH_STATUS_NAME).write_text(json.dumps({
+                "attempted_at": now - 10, "completed_at": now - 9, "return_code": 1, "status": "failed",
+            }))
+
+            snapshot = doctor_report.board_snapshot(work, now=now)
+
+            self.assertFalse(snapshot["stale"])
+            self.assertTrue(snapshot["refresh_failed"])
+            self.assertTrue(any(row["kind"] == "diagnostics-refresh-failed" for row in snapshot["rows"]))
+
+    def test_loop_starts_one_read_only_refresh_when_due(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            work.mkdir(exist_ok=True)
+            process = SimpleNamespace(pid=42)
+            running = {}
+            with patch.object(loop, "WORK", work), patch.object(loop, "spawn_logged_current", return_value=(process, 0)) as spawn:
+                attempt = loop.maybe_start_doctor_report(running, 0, now=1000)
+                again = loop.maybe_start_doctor_report(running, attempt, now=1001)
+
+            self.assertEqual(attempt, 1000)
+            self.assertEqual(again, attempt)
+            self.assertEqual(set(running), {"doctor-report"})
+            spawn.assert_called_once()
+            self.assertIn("--read-only", spawn.call_args.args)
+            with patch.object(loop, "chains_out", return_value=0), patch.object(loop, "looking", return_value=[]):
+                self.assertEqual(loop.threads_out(running), (0, 0))
+
+    def test_read_only_refresh_lock_rejects_a_second_report(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(pc, "WORK", Path(tmp)), pc.doctor_report_lock() as first:
+            self.assertTrue(first)
+            with self.assertRaises(SystemExit) as caught:
+                pc.doctor(report_only=True)
+            self.assertEqual(caught.exception.code, pc.github.EX_LIMITED)
+            self.assertFalse((Path(tmp) / "doctor.json").exists())
+
+    def test_refresh_waits_for_the_interval_and_an_in_flight_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            report = work / "doctor.json"
+            report.write_text("{}")
+            now = time.time()
+            fresh = now - 60
+            os.utime(report, (fresh, fresh))
+
+            self.assertFalse(doctor_report.refresh_due(work, now, 0, False))
+            self.assertFalse(doctor_report.refresh_due(work, now, now - 10, False))
+            self.assertFalse(doctor_report.refresh_due(work, now, 0, True))
+            stale = now - doctor_report.REFRESH_INTERVAL_SECONDS - 1
+            os.utime(report, (stale, stale))
+            self.assertTrue(doctor_report.refresh_due(work, now, now - 400, False))
+
+
+if __name__ == "__main__":
+    unittest.main()

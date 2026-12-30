@@ -295,12 +295,17 @@ pr-chain simulate-spend 123 124 --build-model sonnet --review-model sonnet --fix
 pr-chain report --export csv   # project spend, effort and outcome export
 pr-chain report --export markdown
 pr-chain doctor               # stale state, stray labels, loop down, temp usage, a saved workflow that differs; writes doctor.json
+pr-chain doctor --read-only   # refresh the board's diagnostic snapshot without repairs or cleanup
 pr-chain permissions          # check the GitHub credential's permissions on the configured repo
 pr-chain clean 970            # remove leftover worktrees (never --force)
 pr-chain compare 74 --brief issue.md --command claude-sonnet-low --command claude-sonnet-medium --spend-limit 3
 pr-chain janitor              # preview cleanup of finished worktrees; --apply removes eligible worktrees
 pr-chain path                 # where the kit's own files live
 ```
+
+The loop refreshes the board's read-only diagnostic snapshot every five minutes. The Problems section shows its age,
+hides old waiting-for-person findings while the snapshot is stale, and reports when the last refresh failed. Running
+`pr-chain doctor` without `--read-only` keeps its existing state repair, label cleanup, notification, and worktree cleanup behavior.
 
 `resume` takes every eligible parked PR. `--count N` limits the pass to N of them, lowest number first; interrupted runs come last. `--count 0` skips resume work.
 A PR parked before its review (also `WAITING-CI`) is not reviewed inside the pass: `resume` looks at its checks once, marks the head whose checks have

@@ -46,6 +46,7 @@ import agent_registry  # noqa: E402
 import config  # noqa: E402
 import budgets  # noqa: E402
 import github  # chain/github.py: the one place gh starts (#353)
+import doctor_report  # noqa: E402  shared report age and refresh status
 try:
     import dependencies  # noqa: E402
 except ImportError:
@@ -1275,10 +1276,13 @@ def state(pick_pr=None):
     sp = spend()
     out["tok"] = dict(today=sp["today"], usd=None if sp["today_usd"] is None else round(sp["today_usd"], 2),
                        runs=sp["today_runs"], missing=sp["today_missing"])
-    try:  # pr-chain doctor's last findings (it runs every loop lap)
-        out["problems"] = json.loads((WORK / "doctor.json").read_text()).get("rows", [])
-    except (OSError, ValueError):
-        out["problems"] = []
+    diagnostic = doctor_report.board_snapshot(WORK)
+    out["problems"] = diagnostic["rows"]
+    out["problems_ts"] = diagnostic["ts"]
+    out["problems_age_seconds"] = diagnostic["age_seconds"]
+    out["problems_stale"] = diagnostic["stale"]
+    out["problems_refresh"] = diagnostic["refresh"]
+    out["problems_refresh_failed"] = diagnostic["refresh_failed"]
     out["ended"] = [dict(pr=r.get("pr"), status=r.get("status"), why=(r.get("why") or "")[:140], ts=r.get("ts", "")[5:16].replace("T", " "),
                          tok=sp["by_end"].get(f"{r.get('pr')}@{r.get('ts', '')}", 0),
                          usd=sp["by_end_usd"].get(f"{r.get('pr')}@{r.get('ts', '')}", 0))
@@ -1296,7 +1300,7 @@ def state(pick_pr=None):
         if lane["pr"] in shared_prs:
             lane["step"] = step_of(shared_prs[lane["pr"]]["node"].replace("_", "-")) or lane["step"]
     out["lanes"] += out.get("build_lanes", [])
-    # doctor rows go stale while chains run (it runs inside resume): drop the ones the live state already answers
+    # A scheduled doctor snapshot can lag between refreshes; drop findings the live state already answers.
     out["problems"] = [r for r in out.get("problems", []) if not (r.get("pr") in out_live and r.get("kind") == "dead-chain")
                        and not (r.get("kind") == "loop-down" and out.get("loop_on"))]
     if cur is None:
