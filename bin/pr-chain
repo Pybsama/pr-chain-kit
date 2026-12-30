@@ -4198,12 +4198,26 @@ def missing_optional_check_reviews(verdict, attention, issue_text=""):
                     return True
         return False
 
+    check_names = tuple(item["name"].casefold() for item in attention)
+
+    def row_starts_with(line, name):
+        return bool(re.match(
+            rf"\s*(?:[-*+]\s+)?(?:\*\*)?{re.escape(name)}(?:\*\*)?"
+            r"(?=\s*(?:[:—–]|$)|\s+\(optional check run\)(?=\s*(?:[:—–,]|$))"
+            r"|\s+(?:-\s|(?:check|job|failure|failed|red|is|was)\b))",
+            line,
+        ))
+
     def is_row_for(line, name):
-        """A row is for a check when it backticks the name, or begins with it (bold or not)."""
+        """A row is for a check when it backticks the name or starts with the longest matching name."""
         if f"`{name}`" in line:
             return True
-        return bool(re.match(rf"\s*(?:[-*+]\s+)?(?:\*\*)?{re.escape(name)}(?:\*\*)?"
-                             r"(?=\s*(?:[:—–(,]|$)|\s+(?:-\s|(?:check|job|failure|failed|red|is|was)\b))", line))
+        if not row_starts_with(line, name):
+            return False
+        return not any(
+            len(other) > len(name) and other.startswith(name) and row_starts_with(line, other)
+            for other in check_names
+        )
 
     for item in attention:
         if item["state"] != "red":
@@ -4311,10 +4325,13 @@ def review(pr, rnd, kind, model, post, old=None, extra="", fix_too=False):
             if missing:
                 names = ", ".join(f"`{name}`" for name in missing)
                 rejected_path = vp.with_name("verdict.rejected.md")
-                if vp.exists():
+                if vp.exists() and final_verdict.strip():
                     vp.replace(rejected_path)
                 elif first_verdict:
+                    vp.unlink(missing_ok=True)
                     rejected_path.write_text(first_verdict)
+                elif vp.exists():
+                    vp.replace(rejected_path)
                 log(f"#{pr} {kind} verdict rejected: after one retry it still has no complete decision for red check {names}; "
                     f"rejected text kept in {d / 'verdict.rejected.md'}")
                 vp.write_text(f"NO-VERDICT\nNo complete decision for red check {names} after one retry.\n")
