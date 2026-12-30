@@ -129,13 +129,13 @@ class GateCommentScreenshots(unittest.TestCase):
         comment = self.gate_comment([1280], "PASS\nSummary: all good\n", remove_after_push=True)
         lead = next(line for line in comment.splitlines() if line.startswith("The UI review passed"))
         self.assertIn("1 images", lead)
-        self.assertIn("widths: unavailable", lead)
+        self.assertIn("widths: 1280", lead)
 
-    def test_permission_denied_after_upload_uses_unavailable_width(self):
+    def test_permission_denied_after_upload_retains_uploaded_width(self):
         comment = self.gate_comment([1280], "PASS\nSummary: all good\n", unreadable_after_push=True)
         lead = next(line for line in comment.splitlines() if line.startswith("The UI review passed"))
         self.assertIn("1 images", lead)
-        self.assertIn("widths: unavailable", lead)
+        self.assertIn("widths: 1280", lead)
 
     def test_local_replacement_after_upload_does_not_change_reported_width(self):
         comment = self.gate_comment([1280], "PASS\nSummary: all good\n", replacement_after_push=True)
