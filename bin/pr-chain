@@ -6866,6 +6866,8 @@ def _doctor(report_only=False):
     try:
         open_prs = {p["number"]: p for p in gh_client().prs(state="open", max_pages=2, limit=200)}
     except Exception as e:  # noqa: BLE001 - GitHub down must not stop the lap
+        if report_only:
+            raise SystemExit(f"pr-chain doctor --read-only: GitHub PR list unavailable: {str(e)[:120]}")
         open_prs = None
         rows.append(dict(kind="github-unreadable", what=str(e)[:120], action="none"))
     states = {}
