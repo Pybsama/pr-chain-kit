@@ -123,7 +123,7 @@ budgets, or approve merges, and a cross-repository audit log, are future work.
    by a fresh agent whose brief carries a block about this one PR. Line 1 of `ui-verdict.md` is `PASS`,
    `FAIL` or `STACK-BROKEN`; `NOT-SHOWN` is treated as no verdict and retried. FAIL → UI fixer and only the vision review reruns (cap `max_ui`, 3). A fixer dispute triggers one same-head vision review with its evidence in the current run; a second dispute at that head rests. PASS →
    blank, unreadable, or malformed screenshots (including PNGs with extra decompressed image data) are re-shot once; if any remain, UI review ends `UI-NO-VERDICT` and no human-gate comment is posted. Otherwise
-   the screenshots are posted on the PR and it waits for a person (`AWAIT-HUMAN`). A retry at the same
+   the screenshots are posted on the PR and it waits for a person (`AWAIT-HUMAN`). The comment lists the image count and widths from the PNG headers and shows any `Not shot:` states as `Not shown:` below the images. A retry at the same
    head keeps the existing gate comment if it still exists; a deleted comment is replaced. A GitHub rate-limit
    error during `resume` leaves the waiting state in place for the next pass. Comments, reviews and inline
    comments containing `<!-- agent-note -->` are ignored as agent notes. If a fixer disputes human feedback
