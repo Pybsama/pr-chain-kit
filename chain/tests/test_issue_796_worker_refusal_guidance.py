@@ -103,6 +103,17 @@ class WorkerRefusalGuidanceTest(unittest.TestCase):
         brief = self.render_saved_prompt("build.md", ISSUE=799)
         self.assertIn(r"test_issue_796_\nfixture.py", brief)
 
+    def test_refusal_path_escape_does_not_collide_with_literal_backslash(self):
+        newline_path = "src/a\nb.py"
+        literal_path = r"src/a\nb.py"
+
+        newline_code = pc.worker_refusal_path_code(newline_path)
+        literal_code = pc.worker_refusal_path_code(literal_path)
+
+        self.assertNotEqual(newline_code, literal_code)
+        self.assertEqual(newline_code, "`src/a\\nb.py`")
+        self.assertEqual(literal_code, "`src/a\\\\nb.py`")
+
     def test_long_and_backtick_refusal_paths_remain_exact(self):
         paths = (
             "nested/" * 35 + "unique-secret-refused-fixture.py",
