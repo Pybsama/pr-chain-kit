@@ -756,7 +756,13 @@ def _land_setup(
     ready[0] |= {"baseRefName": view.get("sourceBase", "main"), "headRefOid": view.get("sourceHead", a.sha)}
     if "sourceApproved" in view:
         ready[0]["approvedCommits"] = view["sourceApproved"]
+
+    class FakeClient:
+        def prs(self, **_kwargs):
+            return ready
+
     monkeypatch.setattr(cli, "_gh", gh)
+    monkeypatch.setattr(cli, "_client_for", lambda _repo: FakeClient())
     monkeypatch.setattr(cli, "_gh_open_prs", lambda _repo: ready)
     monkeypatch.setattr(cli, "fetch", lambda *_args: None)
     if after_verify is not None:
