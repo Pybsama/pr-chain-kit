@@ -6250,11 +6250,12 @@ def ui_focus(pr, info, main, head, d):
         names = list(dict.fromkeys(re.findall(r'(?m)^\+.*?"([A-Z]\d?-[a-z0-9-]{4,})"', added)))[:5]
         envs = list(dict.fromkeys(re.findall(r"process\.env\.([A-Z_]+)", sh(*R, "show", f"{head}:{f}").stdout)))
         sw = next((e for e in envs if "SCENARIO" in e), "")
+        proof_path = os.path.relpath(f, getattr(CFG, "ui_frontend_dir", "") or ".")
         out.append(f"- Browser proof this PR adds or changes: `{f}`. Scenarios new in this PR: {', '.join(names) or 'not detected, read the diff'}. "
                    f"Its switches: {', '.join(envs) or 'none'}.")
         out.append("  Ready command, from the worktree's frontend folder (run `npm run build 2>&1 | tail -5` first when `dist/index.html` is missing): "
                    f"`{'PLAYWRIGHT_BROWSERS_PATH=' + str(CFG.playwright_browsers) + ' ' if CFG.playwright_browsers else ''}HOME={SCRATCH_HOME} {' '.join(f'{k}={v}' for k, v in CFG.agent_env.items())} "
-                   + (f"{sw}={','.join(names)} " if sw and names else "") + f"node tests/{pathlib_name(f)} {d}/proof 2>&1 | tail -30`")
+                   + (f"{sw}={','.join(names)} " if sw and names else "") + f"node {shlex.quote(proof_path)} {d}/proof 2>&1 | tail -30`")
     seen, old = set(), []
     for v in sorted((WORK / "prs" / str(pr)).glob("r*-ui*/ui-verdict.md"), key=lambda p: p.stat().st_mtime):
         t = v.read_text()
