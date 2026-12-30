@@ -24,6 +24,7 @@ class UnbacktickedRowTest(OptionalCheckReview):
 
     def test_another_checks_row_does_not_count(self):
         for row in (f"- {OPTIONAL}-extra: unrelated, the threads were resolved by a bot.",
+                    f"- {OPTIONAL} (linux runner): unrelated: this is another check.",
                     f"- other: unrelated, {OPTIONAL} is not what this is about."):
             self.assertEqual(self.missing(row), [OPTIONAL], row)
 
