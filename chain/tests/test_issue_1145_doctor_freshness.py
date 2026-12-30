@@ -230,6 +230,24 @@ class DoctorFreshness(unittest.TestCase):
             failed_row = next(row for row in snapshot["rows"] if row["kind"] == "diagnostics-refresh-failed")
             self.assertIn("retry interval active", failed_row["action"])
 
+    def test_legacy_failed_refresh_uses_completion_time_for_visibility_and_retry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            now = time.time()
+            report = work / "doctor.json"
+            report.write_text(json.dumps({"ts": "old", "rows": []}))
+            stale = now - doctor_report.REFRESH_INTERVAL_SECONDS - 1
+            os.utime(report, (stale, stale))
+            (work / doctor_report.REFRESH_STATUS_NAME).write_text(json.dumps({
+                "completed_at": now - 10, "return_code": 1, "status": "failed",
+            }))
+
+            snapshot = doctor_report.board_snapshot(work, now=now)
+
+            self.assertTrue(snapshot["refresh_failed"], snapshot)
+            self.assertIn("retry interval active", snapshot["rows"][0]["action"])
+            self.assertFalse(doctor_report.refresh_due(work, now, doctor_report.last_attempt(work), False))
+
     def test_dead_running_refresh_after_restart_is_failed_and_waits(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
