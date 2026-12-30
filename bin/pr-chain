@@ -3351,7 +3351,9 @@ def worker_refusal_path_text(path):
     visible = []
     for char in path:
         code = ord(char)
-        if char == "\n":
+        if char == "\\":
+            visible.append("\\\\")
+        elif char == "\n":
             visible.append("\\n")
         elif char == "\r":
             visible.append("\\r")
