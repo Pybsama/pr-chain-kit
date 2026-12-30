@@ -43,7 +43,7 @@ class GateCommentScreenshots(unittest.TestCase):
         loader.exec_module(self.chain)
         __import__("gh_legacy").legacy(self.chain)
 
-    def gate_comment(self, widths, verdict, remove_after_push=False):
+    def gate_comment(self, widths, verdict, remove_after_push=False, unreadable_after_push=False):
         ui_dir = Path(self.tmp.name) / "ui"
         shots = ui_dir / "shots"
         shots.mkdir(parents=True)
@@ -52,6 +52,13 @@ class GateCommentScreenshots(unittest.TestCase):
         ui_vp = ui_dir / "ui-verdict.md"
         ui_vp.write_text(verdict)
         commands = []
+        pushed = False
+        original_open = Path.open
+
+        def deny_unreadable_png_after_push(path, *args, **kwargs):
+            if unreadable_after_push and pushed and path.suffix == ".png":
+                raise PermissionError("simulated read denial after upload")
+            return original_open(path, *args, **kwargs)
 
         def shell(*args, **_kwargs):
             commands.append(args)
@@ -63,11 +70,14 @@ class GateCommentScreenshots(unittest.TestCase):
             return types.SimpleNamespace(returncode=0, stdout=output, stderr="")
 
         def publish(*_args):
+            nonlocal pushed
             if remove_after_push:
                 next(shots.glob("*.png")).unlink()
+            pushed = True
             return "commit", "shots/815"
 
-        with patch.object(self.chain, "DRY", False), \
+        with patch.object(Path, "open", deny_unreadable_png_after_push), \
+                patch.object(self.chain, "DRY", False), \
                 patch.object(self.chain, "gh_json", return_value={"labels": []}), \
                 patch.object(self.chain, "push_shots", side_effect=publish), \
                 patch.object(self.chain, "set_state"), \
@@ -114,6 +124,12 @@ class GateCommentScreenshots(unittest.TestCase):
 
     def test_removed_after_upload_does_not_crash_comment_generation(self):
         comment = self.gate_comment([1280], "PASS\nSummary: all good\n", remove_after_push=True)
+        lead = next(line for line in comment.splitlines() if line.startswith("The UI review passed"))
+        self.assertIn("1 images", lead)
+        self.assertIn("widths: unavailable", lead)
+
+    def test_permission_denied_after_upload_uses_unavailable_width(self):
+        comment = self.gate_comment([1280], "PASS\nSummary: all good\n", unreadable_after_push=True)
         lead = next(line for line in comment.splitlines() if line.startswith("The UI review passed"))
         self.assertIn("1 images", lead)
         self.assertIn("widths: unavailable", lead)
