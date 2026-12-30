@@ -82,7 +82,7 @@ def plan(root=ROOT, event_name=None):
         return {"skip": True, "why": f"nothing merged since {tag}", "tag": tag, "base": base}
     event_name = event_name or os.environ.get("GITHUB_EVENT_NAME", "")
     if event_name == "schedule" and tag:
-        released_at = int(git("log", "-1", "--format=%ct", f"{tag}^{{commit}}", root=root))
+        released_at = int(git("for-each-ref", "--format=%(creatordate:unix)", f"refs/tags/{tag}", root=root))
         if time.time() - released_at < 12 * 60 * 60:
             return {"skip": True, "why": f"newest release {tag} is less than 12 hours old", "tag": tag, "base": base}
     version = next_version(tag, root)
