@@ -4198,14 +4198,21 @@ def missing_optional_check_reviews(verdict, attention, issue_text=""):
                     return True
         return False
 
+    def is_row_for(line, name):
+        """A row is for a check when it backticks the name, or begins with it (bold or not)."""
+        if f"`{name}`" in line:
+            return True
+        return bool(re.match(rf"\s*(?:[-*+]\s+)?(?:\*\*)?{re.escape(name)}(?:\*\*)?"
+                             r"(?=\s*(?:[:—–(,]|$)|\s+(?:-\s|(?:check|job|failure|failed|red|is|was)\b))", line))
+
     for item in attention:
         if item["state"] != "red":
             continue
         if not accepts_section:
             missing.append(item["name"])
             continue
-        expected = f"`{item['name']}`".casefold()
-        rows = [line.casefold() for line in lines if expected in line.casefold()]
+        name = item["name"].casefold()
+        rows = [line.casefold() for line in lines if is_row_for(line.casefold(), name)]
         if not rows:
             missing.append(item["name"])
         elif not any(explained(line) for line in rows):
@@ -4213,7 +4220,7 @@ def missing_optional_check_reviews(verdict, attention, issue_text=""):
             continue
         issue_named = issue_names_check(item["name"])
         if issue_named:
-            accept_rows = [line.casefold() for line in accepts if expected in line.casefold()]
+            accept_rows = [line.casefold() for line in accepts if is_row_for(line.casefold(), name)]
             if not accept_rows or not any(re.search(r"\bnot met\b|\bproven by\b\s+\S+", line) for line in accept_rows):
                 missing.append(item["name"])
                 continue
@@ -4221,7 +4228,8 @@ def missing_optional_check_reviews(verdict, attention, issue_text=""):
         pr_caused = any("caused by this pull request" in line or "caused by this pr" in line for line in rows)
         if (issue_named or pr_caused) and not base_failure:
             failed_with_finding = (verdict.splitlines()[0:1] == ["FAIL"] and any(
-                re.match(r"\s*-\s+P[012]\b", line) and expected in line.casefold() for line in findings))
+                re.match(r"\s*-\s+P[012]\b", line)
+                and re.search(rf"(?<![\w./-]){re.escape(name)}(?![\w/-])", line.casefold()) for line in findings))
             if not failed_with_finding:
                 missing.append(item["name"])
     return missing
@@ -4301,7 +4309,12 @@ def review(pr, rnd, kind, model, post, old=None, extra="", fix_too=False):
             final_verdict = vp.read_text(errors="replace") if vp.exists() else ""
             missing = missing_optional_check_reviews(final_verdict, attention, issue_text)
             if missing:
-                vp.write_text("NO-VERDICT\nThe required non-required check assessment remained incomplete after one retry.\n")
+                names = ", ".join(f"`{name}`" for name in missing)
+                if vp.exists():
+                    vp.replace(vp.with_name("verdict.rejected.md"))
+                log(f"#{pr} {kind} verdict rejected: after one retry it still has no complete decision for red check {names}; "
+                    f"rejected text kept in {d / 'verdict.rejected.md'}")
+                vp.write_text(f"NO-VERDICT\nNo complete decision for red check {names} after one retry.\n")
     readonly_violation = read_only and not DRY and read_only_worktree_changed(wt, head)
     if readonly_violation:
         rejected = invalidate_verdict(d, vp)
