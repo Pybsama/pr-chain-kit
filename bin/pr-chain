@@ -3358,11 +3358,17 @@ def worker_refusal_path_text(path):
             visible.append("\\t")
         elif code < 32 or 0x7f <= code < 0xa0:
             visible.append(f"\\u{code:04x}")
-        elif char == "`":
-            visible.append("'")
         else:
             visible.append(char)
-    return "".join(visible)[:240]
+    return "".join(visible)
+
+
+def worker_refusal_path_code(path):
+    """Wrap an exact visible path in a Markdown code span."""
+    visible = worker_refusal_path_text(path)
+    longest_ticks = max((len(match) for match in re.findall(r"`+", visible)), default=0)
+    fence = "`" * (longest_ticks + 1)
+    return f"{fence}{visible}{fence}"
 
 
 def remember_worker_refusal(resource, refusal):
@@ -3435,10 +3441,10 @@ def render(tpl, **kv):
         rendered += "\n\n" + SECRET_FIXTURE_RULE
         refusal = previous_worker_refusal(issue=kv.get("ISSUE"), pr=kv.get("PR"))
         if refusal:
-            path = worker_refusal_path_text(refusal["path"])
+            path = worker_refusal_path_code(refusal["path"])
             rendered += (
                 "\n## Previous worker refusal\n\n"
-                f"A previous isolated worker result was rejected because it added secret-like content in `{path}`. "
+                f"A previous isolated worker result was rejected because it added secret-like content in {path}. "
                 "The retained record includes only this reason and file name; the rejected text is omitted. Build any "
                 "needed fixture from separate string parts at runtime.\n"
             )
