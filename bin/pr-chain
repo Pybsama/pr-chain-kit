@@ -7947,15 +7947,21 @@ def batch_runner_diagnosis(bad, rollup, *, require_complete=False, queued=False)
     if len(run_ids) != 1:
         return None
     run_id = next(iter(run_ids))
+    run_url = next((c.get("detailsUrl") or c.get("targetUrl") for c, match in refs if match),
+                   f"https://github.com/{REPO}/actions/runs/{run_id}")
+
+    def lookup_failed():
+        return {"run_id": run_id, "run_url": run_url, "lookup_failed": True} if queued else None
+
     jobs, page, total = [], 1, None
     while True:
         suffix = "?per_page=100" if page == 1 else f"?per_page=100&page={page}"
         try:
             payload = gh_json("api", f"repos/{REPO}/actions/runs/{run_id}/jobs{suffix}")
         except RuntimeError:
-            return None
+            return lookup_failed()
         if not isinstance(payload, dict) or not isinstance(payload.get("jobs"), list):
-            return None
+            return lookup_failed()
         page_jobs = payload["jobs"]
         jobs.extend(page_jobs)
         if type(payload.get("total_count")) is int:
@@ -7964,7 +7970,7 @@ def batch_runner_diagnosis(bad, rollup, *, require_complete=False, queued=False)
             break
         page += 1
     if (require_complete and (total is None or len(jobs) != total)) or (total is not None and len(jobs) < total):
-        return None
+        return lookup_failed()
     unavailable, underlying = [], []
     aggregate_failed = False
     real_failures = ("failure", "timed_out", "startup_failure", "action_required")
@@ -8004,10 +8010,8 @@ def batch_runner_diagnosis(bad, rollup, *, require_complete=False, queued=False)
             run = {}
     if not isinstance(run, dict):
         run = {}
-    url = next((c.get("detailsUrl") or c.get("targetUrl") for c, match in refs if match),
-               f"https://github.com/{REPO}/actions/runs/{run_id}")
     return {"run_id": run_id, "run_attempt": run.get("run_attempt"), "run_status": run.get("status"),
-            "run_url": url, "jobs": unavailable, "underlying": underlying}
+            "run_url": run_url, "jobs": unavailable, "underlying": underlying}
 
 
 def main_red_infra_reason(body, base):
@@ -8379,6 +8383,9 @@ def batch_open_step(b, live, ready, rows, chains, stacked, skip=None):
         if any(str(name).casefold() == "ci/tests" for name in unfinished):
             diagnosis = batch_runner_diagnosis(["ci/tests"], rollup, queued=True)
             if diagnosis:
+                if diagnosis.get("lookup_failed"):
+                    log(f"batch #{num}: Actions jobs lookup failed for queued checks at {diagnosis['run_url']}; leaving open")
+                    return b, False
                 return batch_wait_for_runner(b, diagnosis), False
         limit, most = batch_overdue(b, rollup)
         if limit:
