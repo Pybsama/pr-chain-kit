@@ -14,7 +14,6 @@ from typing import Any
 import github
 from shared_authority import PendingEffect as AuthorityPendingEffect
 
-
 log = logging.getLogger(__name__)
 
 
@@ -576,9 +575,9 @@ def reconcile_pending_command(authority, snapshot, *, lookup=_find_created_pr, r
                 return False
             snapshots.append(member)
         if lost:
-            from shared_visibility import worker_gone
-            dropped = (all(worker_gone(member.record) for member in snapshots)
-                       and BatchPublisher(authority, snapshots).authority.drop_effect(None, pending["operation_id"]))
+            dropped = BatchPublisher(authority, snapshots).authority.drop_effect(
+                None, pending["operation_id"], require_workers_gone=True
+            )
             return _log_dropped(dropped, snapshot, pending)
         BatchPublisher(authority, snapshots).authority.finish_effect(None, pending["operation_id"], outcome.value)
     elif lost:
