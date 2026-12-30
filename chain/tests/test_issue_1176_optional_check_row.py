@@ -1,8 +1,8 @@
 """#1176: a check row without backticks is still a decision, and a rejected verdict is kept."""
-from contextlib import redirect_stdout
-from io import StringIO
 import pathlib
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 
 from test_issue_774_optional_red_checks import HEAD, OPTIONAL, OptionalCheckReview
 
@@ -69,6 +69,26 @@ class UnbacktickedRowTest(OptionalCheckReview):
         _evidence, attention = self.pc.ci_evidence(HEAD, include_attention=True)
         row = "- strasse — unrelated: this green check is separate."
         self.assertEqual(self.pc.missing_optional_check_reviews(verdict(row), attention), ["straße"], row)
+
+    def test_unicode_case_insensitive_match_does_not_merge_distinct_names(self):
+        self.rollup = [
+            {"__typename": "CheckRun", "name": "ci/tests", "status": "COMPLETED", "conclusion": "SUCCESS"},
+            {"__typename": "CheckRun", "name": "i", "status": "COMPLETED", "conclusion": "FAILURE"},
+            {"__typename": "CheckRun", "name": "İ", "status": "COMPLETED", "conclusion": "SUCCESS"},
+        ]
+        _evidence, attention = self.pc.ci_evidence(HEAD, include_attention=True)
+        for row in ("- İ — unrelated: this is another check.", "- `İ` — unrelated: this is another check."):
+            with self.subTest(row=row):
+                self.assertEqual(self.pc.missing_optional_check_reviews(verdict(row), attention), ["i"], row)
+
+        issue = "The `i` check is named in this issue."
+        decision = "- i — caused by this pull request: this change breaks the check."
+        for acceptance in ("- İ - NOT MET", "- `İ` - NOT MET"):
+            with self.subTest(acceptance=acceptance):
+                text = verdict(decision, accepts=acceptance).replace(
+                    "Findings:\nnone", "Findings:\n- P2 i: the issue names this check."
+                )
+                self.assertEqual(self.pc.missing_optional_check_reviews(text, attention, issue), ["i"], acceptance)
 
     def test_accepts_row_without_backticks_counts(self):
         row = f"- {OPTIONAL}: also red on the base for another reason, the same test fails there."
