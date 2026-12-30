@@ -437,8 +437,9 @@ def main():
                         say("doctor report skipped; another read-only refresh is running")
                     else:
                         status = doctor_report.refresh_status(WORK)
+                        completed_at = time.time()
                         status.update(status="success" if p.returncode == 0 else "failed",
-                                      completed_at=time.time(), return_code=p.returncode)
+                                      attempted_at=completed_at, completed_at=completed_at, return_code=p.returncode)
                         write_json_atomic(WORK / doctor_report.REFRESH_STATUS_NAME, status, indent=1)
                         say("doctor report refreshed" if p.returncode == 0 else f"doctor report refresh failed (exit {p.returncode})")
                     continue

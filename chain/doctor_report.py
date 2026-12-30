@@ -35,11 +35,15 @@ def refresh_status(work: Path) -> dict:
 
 
 def last_attempt(work: Path) -> float:
-    try:
-        stamp = float(refresh_status(work).get("attempted_at") or 0)
-    except (TypeError, ValueError):
-        return 0.0
-    return stamp if math.isfinite(stamp) and stamp >= 0 else 0.0
+    status = refresh_status(work)
+    for value in (status.get("attempted_at"), status.get("completed_at")):
+        try:
+            stamp = float(value or 0)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(stamp) and stamp > 0:
+            return stamp
+    return 0.0
 
 
 def snapshot(work: Path, now: float | None = None) -> dict:
@@ -86,12 +90,8 @@ def board_snapshot(work: Path, now: float | None = None, open_prs: set[int] | No
             refresh["status"] = "failed"
     result["refresh"] = {key: value for key, value in refresh.items() if key != "pid"}
     current = time.time() if now is None else now
-    attempted = result["refresh"].get("attempted_at") or 0
-    try:
-        failed = dead_running or (result["refresh"].get("status") == "failed"
-                                  and float(attempted) > snapshot_mtime(work))
-    except (TypeError, ValueError):
-        failed = False
+    failed = dead_running or (result["refresh"].get("status") == "failed"
+                              and last_attempt(work) > snapshot_mtime(work))
     retry_due = current - last_attempt(work) >= REFRESH_INTERVAL_SECONDS
     if result["stale"]:
         result["rows"] = [row for row in result["rows"] if row.get("kind") != "needs-you"]
