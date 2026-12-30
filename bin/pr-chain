@@ -4203,7 +4203,8 @@ def missing_optional_check_reviews(verdict, attention, issue_text=""):
                     return True
         return False
 
-    check_names = tuple(item["name"].casefold() for item in attention)
+    check_names = (tuple(item["name"].casefold() for item in attention)
+                   + tuple(str(name).casefold() for name in kit.CHECKS))
 
     def row_starts_with(line, name):
         return bool(re.match(
