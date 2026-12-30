@@ -1019,8 +1019,8 @@ class IsolatedCommand:
             raise WorkerIsolationError(f"unsupported shared worker backend: {backend!r}")
         self.backend = backend
         self.bwrap = _require_bwrap() if backend == "bwrap" else None
-        _sweep_dead_workers(Path(tempfile.gettempdir()))
         temp_root = "/tmp" if backend == "container" and sys.platform == "darwin" else None
+        _sweep_dead_workers(Path(temp_root or tempfile.gettempdir()))
         self.root = Path(tempfile.mkdtemp(prefix="pr-chain-worker-", dir=temp_root))
         try:
             self._root_lock = _hold_folder(self.root)
