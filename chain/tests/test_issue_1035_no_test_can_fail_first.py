@@ -20,6 +20,7 @@ class NoTestCanFailFirst(unittest.TestCase):
         weak_test = rule[rule.index("For a weak test"):rule.index("For a value, text or default")]
         self.assertIn("restore code", weak_test)
         self.assertIn("rerun the new test and record it passing", weak_test)
+        self.assertLess(weak_test.index("restore code"), weak_test.index("rerun the new test and record it passing"))
         self.assertIn("commit only the test in one commit", weak_test)
         self.assertIn("report and commit message name proof", rule)
         self.assertIn("record the test passing before and after", rule)
@@ -34,6 +35,7 @@ class NoTestCanFailFirst(unittest.TestCase):
         rule = step("review.md", "6. Red-first for a bug fix:", "7. Check the repo rules")
         self.assertIn("old test passes, new one fails; restore code and record both results", rule)
         self.assertIn("record new test passing on restored code", rule)
+        self.assertLess(rule.index("restore code and record both results"), rule.index("record new test passing on restored code"))
         self.assertIn("run the exact test on base and head versions", rule)
         self.assertIn("verify requested value", rule)
         self.assertIn("record both outputs", rule)
