@@ -194,6 +194,10 @@ A new configuration gets a copy of every text. A copy that nobody edited is only
 corrections of a release reach the agents. A copy counts as edited when it differs from what was copied and from every text released
 before that was recorded, or when it was saved on the board. To keep an old text on purpose, save it on the board's `/wiki` page.
 
+Brief assembly adds the secret-like fixture rule to build, fix, review-fix and redesign briefs even when a saved prompt predates it.
+When an isolated worker rejects a result for secret-like content, the issue or PR state keeps the reason and changed file name;
+the next committer brief includes those details without copying the rejected text.
+
 - Agents have no GitHub access on purpose: they run with a full shell and approvals off, so the script
   strips `GH_TOKEN`/`GITHUB_TOKEN` and points `GH_CONFIG_DIR` at an empty folder. The script posts their
   files (`verdict.md` as PR comments, `new-pr-body.md` as the PR body, `Follow-up:` bullets as issues).

@@ -2607,9 +2607,14 @@ def _model_auth_failed(rc, log_text):
 
 def _shared_agent_failure(role, model, pr, outdir, profile, message, *, auth=False, executable=False):
     text = str(message)
+    refusal = worker_secret_refusal(text)
+    if refusal:
+        text = f"isolated worker result was not accepted: worker committed secret-like content at {refusal['path']}"
     outdir.mkdir(parents=True, exist_ok=True)
     (outdir / "out.jsonl").write_text("", encoding="utf-8")
     (outdir / "err.txt").write_text(text + "\n", encoding="utf-8")
+    if refusal:
+        remember_worker_refusal(pr, refusal)
     result = dict(rc=125, secs=0, turns=None, cost=None, tokens=None,
                   provider=provider_for_model(model)[0], sandbox_error=text)
     if auth:
@@ -3321,6 +3326,108 @@ def src_path(wt):
     return os.pathsep.join([str(p) for p in sorted(wt.glob("packages/*/src"))] + [str(wt)])
 
 
+COMMITTER_PROMPTS = {"build.md", "fix.md", "review-fix.md", "redesign.md"}
+SECRET_FIXTURE_RULE = (
+    "## Secret-like test values\n\n"
+    "Never write a complete secret-like value as a literal in a changed file, even when it is a made-up fixture or "
+    "an example in a log. The checkpoint and isolated-worker guards reject the result, so an otherwise finished build "
+    "can be discarded. Build fake values at runtime from separate string parts and keep the assembled value out of "
+    "the file.\n"
+)
+
+
+def worker_secret_refusal(message):
+    """Return only the refusal reason and changed path, never rejected file contents."""
+    text = str(message or "")
+    outer = "isolated worker result was not accepted: "
+    if text.startswith(outer):
+        text = text[len(outer):]
+    prefixes = (
+        "worker committed secret-like content at ",
+        "worker workspace failed checkpoint policy: secret-like content blocks checkpoint capture: ",
+    )
+    path = next((text[len(prefix):] for prefix in prefixes if text.startswith(prefix)), "")
+    if not path:
+        return None
+    return {"reason": "secret-like content", "path": worker_refusal_safe_path(path)}
+
+
+def worker_refusal_safe_path(path):
+    """Redact secret-like values that also appear in a refused file name."""
+    import shared_checkpoint
+
+    safe = str(path)
+    matches = shared_checkpoint._secret_matches(safe.encode("utf-8", errors="replace"))
+    for match in sorted(matches, key=len, reverse=True):
+        safe = safe.replace(match.decode("utf-8", errors="replace"), "[redacted]")
+    return safe
+
+
+def worker_refusal_path_text(path):
+    """Keep path controls visible and on one line in operator-facing text."""
+    visible = []
+    for char in worker_refusal_safe_path(path):
+        code = ord(char)
+        if char == "\\":
+            visible.append("\\\\")
+        elif char == "\n":
+            visible.append("\\n")
+        elif char == "\r":
+            visible.append("\\r")
+        elif char == "\t":
+            visible.append("\\t")
+        elif code < 32 or 0x7f <= code < 0xa0:
+            visible.append(f"\\u{code:04x}")
+        else:
+            visible.append(char)
+    return "".join(visible)
+
+
+def worker_refusal_path_code(path):
+    """Wrap an exact visible path in a Markdown code span."""
+    visible = worker_refusal_path_text(path)
+    longest_ticks = max((len(match) for match in re.findall(r"`+", visible)), default=0)
+    fence = "`" * (longest_ticks + 1)
+    return f"{fence}{visible}{fence}"
+
+
+def remember_worker_refusal(resource, refusal):
+    """Persist the safe part of a rejected worker result with its issue or PR."""
+    refusal = dict(refusal)
+    if isinstance(refusal.get("path"), str):
+        refusal["path"] = worker_refusal_safe_path(refusal["path"])
+    if isinstance(resource, str) and (issue := re.fullmatch(r"i([1-9][0-9]*)", resource)):
+        issue_set(int(issue[1]), worker_refusal=refusal)
+    elif type(resource) is int and resource > 0:
+        set_state(resource, worker_refusal=refusal)
+    elif isinstance(resource, str) and re.fullmatch(r"[1-9][0-9]*", resource):
+        set_state(int(resource), worker_refusal=refusal)
+
+
+def previous_worker_refusal(*, issue=None, pr=None):
+    """Read a prior safe refusal record for inclusion in the next committer brief."""
+    if type(issue) is int and issue > 0:
+        path = WORK / "issues" / str(issue) / "STATE.json"
+    elif type(pr) is int and pr > 0:
+        path = WORK / "prs" / str(pr) / "STATE.json"
+    else:
+        return None
+    try:
+        refusal = json.loads(path.read_text(encoding="utf-8")).get("worker_refusal")
+    except (OSError, ValueError, AttributeError):
+        return None
+    if (not isinstance(refusal, dict) or refusal.get("reason") != "secret-like content"
+            or not isinstance(refusal.get("path"), str) or not refusal["path"]):
+        return None
+    return refusal
+
+
+def worker_refusal_summary(refusal):
+    """Describe the rejected result without including its contents."""
+    path = worker_refusal_path_text(refusal["path"])
+    return f"isolated worker result was refused for secret-like content in {path}"
+
+
 def render(tpl, **kv):
     text = config.prompt_file(tpl).read_text()
     guide_template = None
@@ -3364,7 +3471,19 @@ def render(tpl, **kv):
     if left:
         raise RuntimeError(f"unfilled placeholders in {tpl}: {left}")
     # one pass: a verdict or a log that comes in with a value may hold words in double braces itself (#761)
-    return re.sub(slot, lambda m: str(values[m[1]]), text)
+    rendered = re.sub(slot, lambda m: str(values[m[1]]), text)
+    if tpl in COMMITTER_PROMPTS:
+        rendered += "\n\n" + SECRET_FIXTURE_RULE
+        refusal = previous_worker_refusal(issue=kv.get("ISSUE"), pr=kv.get("PR"))
+        if refusal:
+            path = worker_refusal_path_code(refusal["path"])
+            rendered += (
+                "\n## Previous worker refusal\n\n"
+                f"A previous isolated worker result was rejected because it added secret-like content in {path}. "
+                "The retained record includes only this reason and file name; the rejected text is omitted. Build any "
+                "needed fixture from separate string parts at runtime.\n"
+            )
+    return rendered
 
 
 def scrub(text, *, limit=True):
@@ -4320,6 +4439,8 @@ def fix(pr, rnd, model, verdict_path, head, last_head, done_in=None, prompt="fix
         ledger(pr=pr, stage="pr-body", rc=e.returncode, tail=(e.stderr or e.stdout)[-160:])
     try:
         if res.get("sandbox_error"):
+            if refusal := worker_secret_refusal(res["sandbox_error"]):
+                return None, worker_refusal_summary(refusal)
             return None, "fixer did not run: shared worker setup failed"
         blocked = ""
         if status.startswith("BLOCKED") or status == "NO-REPORT":
@@ -5932,6 +6053,8 @@ def build_issue(n, a, *, restore_worktree=None, restore_state=None):
     except ModelLimit as stop:  # the account, not the issue: built again when the pause ends (#810)
         drop_wt(wt)
         return issue_end(n, "BUILD-ERROR", str(stop), retry_at=stop.until)
+    if refusal := worker_secret_refusal(res.get("sandbox_error")):
+        return issue_end(n, "BUILD-FAILED", worker_refusal_summary(refusal), base=main, branch=branch)
     rep = d / "build-report.md"
     text = rep.read_text(errors="replace").strip() if rep.exists() else ""  # agent-written: never crash the build on bad bytes
     status = text.splitlines()[-1].strip() if text else "NO-REPORT"
