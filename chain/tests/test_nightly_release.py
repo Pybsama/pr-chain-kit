@@ -68,8 +68,19 @@ def repo_with_release_aged(hours, annotated_tag=False):
 recent_release = repo_with_release_aged(11)
 older_release = repo_with_release_aged(13)
 recent_annotated_tag = repo_with_release_aged(20, annotated_tag=True)
+recent_lightweight_tag = repo_with_release_aged(20)
 check("scheduled run skips with a recent annotated tag on an older commit",
       nr.plan(recent_annotated_tag, event_name="schedule")["skip"], True)
+previous_release_time = os.environ.get("PR_CHAIN_RELEASE_PUBLISHED_AT")
+try:
+    os.environ["PR_CHAIN_RELEASE_PUBLISHED_AT"] = str(int(time.time()) - 60 * 60)
+    check("scheduled run skips with a recent lightweight tag on an older commit",
+          nr.plan(recent_lightweight_tag, event_name="schedule")["skip"], True)
+finally:
+    if previous_release_time is None:
+        os.environ.pop("PR_CHAIN_RELEASE_PUBLISHED_AT", None)
+    else:
+        os.environ["PR_CHAIN_RELEASE_PUBLISHED_AT"] = previous_release_time
 previous_event = os.environ.get("GITHUB_EVENT_NAME")
 try:
     os.environ["GITHUB_EVENT_NAME"] = "schedule"
