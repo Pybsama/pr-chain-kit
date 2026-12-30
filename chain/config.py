@@ -747,6 +747,8 @@ def make_stage_home(profile=None):
         return None
     base = Path(CFG.work) / "stage-home"
     base.mkdir(parents=True, exist_ok=True)
+    if base.is_symlink():
+        raise RuntimeError("stage HOME base must not be a symlink")
     return Path(tempfile.mkdtemp(prefix="stage-", dir=base))
 
 
