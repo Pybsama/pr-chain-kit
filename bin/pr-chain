@@ -7898,12 +7898,13 @@ def batch_close(b, why):
     return True
 
 
-def batch_runner_diagnosis(bad, rollup, *, require_complete=False):
-    """Find a failed ci/tests aggregate whose only failed work is a job cancelled before runner assignment."""
+def batch_runner_diagnosis(bad, rollup, *, require_complete=False, queued=False):
+    """Find a runnerless job in ci/tests, either queued or cancelled before runner assignment."""
     if DRY or sorted(str(name).casefold() for name in bad) != ["ci/tests"]:
         return None
     checks = [c for c in rollup if str(c.get("name") or c.get("context") or "").casefold() == "ci/tests"
-              and str(c.get("conclusion") or c.get("state") or "").upper() in BATCH_RED]
+              and (str(c.get("status") or c.get("state") or "").upper() in {"QUEUED", "IN_PROGRESS"}
+                   if queued else str(c.get("conclusion") or c.get("state") or "").upper() in BATCH_RED)]
     refs = [(c, re.search(r"/runs/(\d+)(?:/job/(\d+))?", c.get("detailsUrl") or c.get("targetUrl") or ""))
             for c in checks]
     run_ids = {match.group(1) for _, match in refs if match}
@@ -7943,22 +7944,28 @@ def batch_runner_diagnosis(bad, rollup, *, require_complete=False):
         if aggregate:
             aggregate_failed = True
             continue
-        if conclusion in real_failures:
+        if conclusion in real_failures and not queued:
             return None
         runner_id = job.get("runner_id")
         runner_name = str(job.get("runner_name") or "").strip()
-        if (conclusion == "cancelled" and runner_id in (None, 0, "") and not runner_name and not steps
+        no_runner = runner_id in (None, 0, "") and not runner_name and not steps
+        if (queued and str(job.get("status") or "").casefold() == "queued" and no_runner
                 and name.casefold() != "ci/tests"):
+            unavailable.append({"name": name, "runner_id": runner_id,
+                                "labels": [str(label) for label in (job.get("labels") or [])]})
+        elif (not queued and conclusion == "cancelled" and no_runner and name.casefold() != "ci/tests"):
             unavailable.append({"name": name, "runner_id": runner_id,
                                 "labels": [str(label) for label in (job.get("labels") or [])]})
         elif name.casefold() != "ci/tests":
             underlying.append({"name": name, "conclusion": conclusion or str(job.get("status") or "unknown")})
-    if not aggregate_failed or not unavailable:
+    if (not queued and not aggregate_failed) or not unavailable:
         return None
-    try:
-        run = gh_json("api", f"repos/{REPO}/actions/runs/{run_id}")
-    except RuntimeError:
-        run = {}
+    run = {}
+    if not queued:
+        try:
+            run = gh_json("api", f"repos/{REPO}/actions/runs/{run_id}")
+        except RuntimeError:
+            run = {}
     if not isinstance(run, dict):
         run = {}
     url = next((c.get("detailsUrl") or c.get("targetUrl") for c, match in refs if match),
@@ -8026,6 +8033,32 @@ def batch_runner_reason(diagnosis):
         states = ", ".join(f"{job['name']}={job['conclusion']}" for job in unfinished)
         evidence += f"; other non-aggregate jobs were unfinished ({states})"
     return f"required ci/tests aggregate failed at {diagnosis['run_url']}; {evidence}; no test job reported a failure"
+
+
+def batch_wait_for_runner(b, diagnosis):
+    """Keep the same batch open and comment once for each queued job that has no assigned runner."""
+    jobs = sorted(({"name": job["name"], "labels": sorted(job.get("labels") or [])} for job in diagnosis["jobs"]),
+                  key=lambda job: (job["name"], job["labels"]))
+    wait = {"run_id": diagnosis["run_id"], "jobs": jobs}
+    if b.get("runner_wait") == wait:
+        return b
+    details = []
+    for job in jobs:
+        labels = ", ".join(job["labels"]) or "no runner labels reported"
+        details.append(f"{job['name']} is queued; no runner is available for labels {labels}")
+    why = f"Batch #{b['pr']} is waiting: {'; '.join(details)}."
+    if DRY:
+        log(f"[dry] would comment on {why}")
+        return b
+    try:
+        sh("gh", "pr", "comment", str(b["pr"]), "-R", REPO, "--body", why, check=True)
+    except RuntimeError as exc:
+        log(f"batch #{b['pr']}: runner wait comment failed: {str(exc)[:160]}")
+        return b
+    b = dict(b, runner_wait=wait)
+    batch_save(b)
+    log(why)
+    return b
 
 
 def batch_rest_runner_failure(b, why, rows):
@@ -8301,6 +8334,10 @@ def batch_open_step(b, live, ready, rows, chains, stacked, skip=None):
         return b, False
     unfinished = [c for c in kit.CHECKS if res.get(c) not in BATCH_PASS]
     if unfinished:
+        if any(str(name).casefold() == "ci/tests" for name in unfinished):
+            diagnosis = batch_runner_diagnosis(["ci/tests"], rollup, queued=True)
+            if diagnosis:
+                return batch_wait_for_runner(b, diagnosis), False
         limit, most = batch_overdue(b, rollup)
         if limit:
             why = f"checks did not finish in {limit} min ({', '.join(unfinished)})"
