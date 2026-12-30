@@ -37,13 +37,18 @@ def test_setup_step_clears_state_left_by_the_previous_job():
             "  target=$arg\n"
             "done\n"
             "if [ -d \"$target\" ]; then\n"
+            "  if [ ! -f \"$target/pyvenv.cfg\" ]; then\n"
+            "    printf 'uv will not clear a directory that is not a virtual environment\\n' >&2\n"
+            "    exit 2\n"
+            "  fi\n"
             "  if [ \"$clear\" != yes ]; then\n"
             "    printf 'A virtual environment already exists at: %s\\n' \"$target\" >&2\n"
             "    exit 2\n"
             "  fi\n"
             "  mv \"$target\" \"$target.previous.$$\"\n"
             "fi\n"
-            "mkdir -p \"$target\"\n",
+            "mkdir -p \"$target\"\n"
+            "printf 'created\\n' > \"$target/pyvenv.cfg\"\n",
             encoding="utf-8",
         )
         fake_uv.chmod(0o755)
@@ -60,6 +65,9 @@ def test_setup_step_clears_state_left_by_the_previous_job():
         )
         assert first.returncode == 0, "setup step failed on first run"
 
+        stale_venv = runner_temp / "venv"
+        (stale_venv / "pyvenv.cfg").unlink()
+        (stale_venv / "partial-state").write_text("incomplete", encoding="utf-8")
         leftover = runner_temp / "home" / "left by cancelled job"
         leftover.parent.mkdir(parents=True, exist_ok=True)
         leftover.write_text("stale state", encoding="utf-8")
@@ -71,6 +79,7 @@ def test_setup_step_clears_state_left_by_the_previous_job():
         )
         assert not leftover.exists(), "the second run reused the previous job's throwaway HOME"
         assert (runner_temp / "home").is_dir(), "the second run did not create a fresh throwaway HOME"
+        assert (stale_venv / "pyvenv.cfg").is_file(), "the second run did not create a fresh virtual environment"
 
 
 test_setup_step_clears_state_left_by_the_previous_job()
