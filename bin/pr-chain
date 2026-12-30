@@ -345,6 +345,7 @@ TRUSTED = CFG.trusted          # only these accounts can approve or give feedbac
 EXCLUDE_ISSUES = WORK / "exclude-issues.txt"  # lines: "<issue> <reason>"
 BLOCK_LABELS = set(CFG.block_labels)
 UI_SHOOT = CFG.ui_shoot_script
+UI_SHOOT_QUALITY = config.CHAIN_DIR / "screenshot_quality.py"
 UI_STACK = CFG.ui_stack_script  # starts/owns the app stack for UI review (up/down), project-provided
 TERM_SHOTS = CFG.term_shots_script or WORK / "absent-term-shots"  # terminal screenshots from a PR's own tmux specs
 UV = shutil.which("uv") or "/opt/homebrew/bin/uv"
@@ -430,7 +431,8 @@ def sh(*cmd, cwd=None, check=False, env=None, timeout=300):
     argv = list(map(str, cmd))
     if argv and argv[0] == "gh" and _shared_gh_write(argv[1:]):
         p = _shared_publish_gh(argv, env=env, cwd=cwd, timeout=timeout)
-        if p.returncode:
+        confirmed_rerun_refusal = argv[1:3] == ["run", "rerun"] and p.returncode == 1
+        if p.returncode and not confirmed_rerun_refusal:
             raise RuntimeError(f"shared GitHub publication is unresolved: {(p.stderr or p.stdout)[-240:]}")
         return p
     if _git_push(argv):
@@ -3329,9 +3331,21 @@ def render(tpl, **kv):
     if "CALLS" in kv:  # one sentence for the call budget; flow.json agent_calls -1 = no limit, never "inf tool calls"
         kv["CALLS_RULE"] = ("No tool-call limit: take the calls the job needs, then write your file." if kv["CALLS"] == math.inf
                             else f"You have {kv['CALLS']} tool calls. At {kv.get('CALLS_SOFT', kv['CALLS'])} stop exploring and write your file.")
+    changelog_note_rule = (
+        f"The pull request's own note under `{CFG.fragment_dir}/` is outside that restriction: "
+        "you may and must correct it when a finding names it."
+        if CFG.fragment_dir else "No pull-request note folder is configured, so no note exception applies."
+    )
+    fragment_change_rule = (
+        f"User-visible changes add `{CFG.fragment_dir}/<issue>.<section>.md` (read its fragment README)."
+        if CFG.fragment_dir else "No PR note folder is configured, so do not add a fragment file."
+    )
     values = kv | {"ENV": "".join(f" {a}={b}" for a, b in CFG.agent_env.items()),   # extra env from pr-chain.toml [agent]
                    "RULES_DOC": CFG.rules_doc,                                      # the repo's own contributor rules
                    "BASE_BRANCH": CFG.branch,
+                   "CHANGELOG_FORBIDDEN": ", ".join(f"`{path}`" for path in CFG.changelog_forbidden) or "none configured",
+                   "CHANGELOG_NOTE_RULE": changelog_note_rule,
+                   "FRAGMENT_CHANGE_RULE": fragment_change_rule,
                    "RUFF_GATE": str(ROOT / "chain/ruff_gate.py"),
                    "FE": CFG.ui_frontend_dir, "FRAG_DIR": CFG.fragment_dir,
                    "PW_CACHE": f"PLAYWRIGHT_BROWSERS_PATH={CFG.playwright_browsers} " if CFG.playwright_browsers else ""}
@@ -4648,6 +4662,17 @@ def foreign_ci_hold(pr, head, bad, foreign):
     return False
 
 
+def _run_is_already_going_or_green(run_id):
+    """A fresh Actions read can make an old red check obsolete before its rerun is sent."""
+    try:
+        run = gh_json("api", f"repos/{REPO}/actions/runs/{run_id}")
+    except github.NotFound:
+        return False
+    if not isinstance(run, dict) or not isinstance(run.get("status"), str):
+        raise RuntimeError(f"GitHub returned an invalid workflow run {run_id}")
+    return run["status"] != "completed" or run.get("conclusion") == "success"
+
+
 def ci_rerun(pr, head, bad, why="fixer called the red CI flaky"):
     """Rerun failed jobs once per head and wait for the result. False when this head was already rerun or nothing could be rerun."""
     cur = json.loads(state_path(pr).read_text()) if state_path(pr).exists() else {}
@@ -4655,12 +4680,17 @@ def ci_rerun(pr, head, bad, why="fixer called the red CI flaky"):
     if DRY or done.get(head):
         return False
     runs = sorted({m.group(1) for c in bad if (m := re.search(r"/runs/(\d+)/", c.get("detailsUrl") or ""))})
-    ok = [r for r in runs if sh("gh", "run", "rerun", r, "-R", REPO, "--failed").returncode == 0]
+    ok = []
+    for run_id in runs:
+        if _run_is_already_going_or_green(run_id):
+            ok.append(run_id)
+        elif sh("gh", "run", "rerun", run_id, "-R", REPO, "--failed").returncode == 0:
+            ok.append(run_id)
     set_state(pr, ci_reruns={**done, head: len(ok)})
     ledger(pr=pr, stage="ci-rerun", head=head, runs=ok, why=why)
     if not ok:
         return False
-    log(f"#{pr} {why}; reran failed jobs of run(s) {', '.join(ok)}; waiting")
+    log(f"#{pr} {why}; CI run(s) {', '.join(ok)} are active/green or rerun; waiting")
     time.sleep(90)  # let GitHub flip the rerun jobs to pending before they are read again
     log(f"#{pr} CI after rerun: {wait_ci(pr, head)}")
     return True
@@ -4897,10 +4927,15 @@ def rerun_cancelled(pr, head, rollup):
     runs = sorted({m.group(1) for name, c in latest.items() if name in kit.CHECKS and c is not None
                    and (c.get("conclusion") or c.get("state")) == "CANCELLED"
                    and (m := re.search(r"/runs/(\d+)/", c.get("detailsUrl") or ""))})
-    ok = [r for r in runs if sh("gh", "run", "rerun", r, "-R", REPO, "--failed").returncode == 0]
+    ok = []
+    for run_id in runs:
+        if _run_is_already_going_or_green(run_id):
+            ok.append(run_id)
+        elif sh("gh", "run", "rerun", run_id, "-R", REPO, "--failed").returncode == 0:
+            ok.append(run_id)
     set_state(pr, cancel_reruns={**done, head: ok or ["none"]})
     ledger(pr=pr, stage="ci-cancel-rerun", head=head, runs=ok)
-    log(f"#{pr} required CI was cancelled at {head[:8]}; reran {', '.join(ok) or 'nothing'}")
+    log(f"#{pr} required CI was cancelled at {head[:8]}; active/green or rerun: {', '.join(ok) or 'nothing'}")
     return bool(ok)
 
 
@@ -6215,11 +6250,12 @@ def ui_focus(pr, info, main, head, d):
         names = list(dict.fromkeys(re.findall(r'(?m)^\+.*?"([A-Z]\d?-[a-z0-9-]{4,})"', added)))[:5]
         envs = list(dict.fromkeys(re.findall(r"process\.env\.([A-Z_]+)", sh(*R, "show", f"{head}:{f}").stdout)))
         sw = next((e for e in envs if "SCENARIO" in e), "")
+        proof_path = os.path.relpath(f, getattr(CFG, "ui_frontend_dir", "") or ".")
         out.append(f"- Browser proof this PR adds or changes: `{f}`. Scenarios new in this PR: {', '.join(names) or 'not detected, read the diff'}. "
                    f"Its switches: {', '.join(envs) or 'none'}.")
         out.append("  Ready command, from the worktree's frontend folder (run `npm run build 2>&1 | tail -5` first when `dist/index.html` is missing): "
                    f"`{'PLAYWRIGHT_BROWSERS_PATH=' + str(CFG.playwright_browsers) + ' ' if CFG.playwright_browsers else ''}HOME={SCRATCH_HOME} {' '.join(f'{k}={v}' for k, v in CFG.agent_env.items())} "
-                   + (f"{sw}={','.join(names)} " if sw and names else "") + f"node tests/{pathlib_name(f)} {d}/proof 2>&1 | tail -30`")
+                   + (f"{sw}={','.join(names)} " if sw and names else "") + f"node {shlex.quote(proof_path)} {d}/proof 2>&1 | tail -30`")
     seen, old = set(), []
     for v in sorted((WORK / "prs" / str(pr)).glob("r*-ui*/ui-verdict.md"), key=lambda p: p.stat().st_mtime):
         t = v.read_text()
@@ -6430,7 +6466,7 @@ def ui_review(pr, rnd, head, a, extra=None):
                               "The previous UI fixer disputed the findings for this same head. Consider the evidence below:\n\n"
                               + evidence + "\n\n")
         brief.write_text(render("ui-review.md", PR=pr, HEAD=head, MAIN=main, WT=wt, DIR=d, UI_FILES=", ".join(ui_files[:20]),
-                                STACK_URL=url, SHOTS=shots, TERM_SHOTS=term_note, TERM_SHOOT=term_cmd(wt, d, shots), UI_SHOOT=UI_SHOOT, CALLS=CAPS["ui"], CALLS_SOFT=CAPS["ui"] - 10,
+                                STACK_URL=url, SHOTS=shots, TERM_SHOTS=term_note, TERM_SHOOT=term_cmd(wt, d, shots), UI_SHOOT=UI_SHOOT, UI_SHOOT_QUALITY=UI_SHOOT_QUALITY, CALLS=CAPS["ui"], CALLS_SOFT=CAPS["ui"] - 10,
                                 SCRATCH_HOME=SCRATCH_HOME, PY=PY, SRC=src_path(wt), FIXER_EVIDENCE=fixer_evidence)
                          + pr_body_guidance(info, d))
         try:  # the per-PR block replaces a plain marker line, so a chain still running older code is unaffected
@@ -8129,6 +8165,12 @@ def batch_retry_runner(b, diagnosis, rows):
                  "requested_at": time.time(), "reason": detail, "status": "requesting"}
         b = dict(b, runner_retry=retry)
         batch_save(b)
+        if _run_is_already_going_or_green(diagnosis["run_id"]):
+            retry["status"] = "requested"
+            b = dict(b, runner_retry=retry)
+            batch_save(b)
+            log(f"batch #{b['pr']} aggregate run is already active or green; waiting for CI")
+            return b
         result = sh("gh", "run", "rerun", str(diagnosis["run_id"]), "-R", REPO, "--failed", timeout=120)
         if result.returncode:
             return batch_rest_runner_failure(b, f"{detail}; the one rerun request failed (exit code {result.returncode})", rows)
@@ -8368,6 +8410,24 @@ def batch_open_step(b, live, ready, rows, chains, stacked, skip=None):
         if skip is not None:
             skip.update(red)
         return after, True
+    open_prs = gh_client().prs(state="open", max_pages=10, links=False, max_age=0, limit=merge_flow.OPEN_PR_LIMIT)
+    if len(open_prs) >= merge_flow.OPEN_PR_LIMIT:
+        raise RuntimeError(f"open PR list reached the {merge_flow.OPEN_PR_LIMIT}-PR limit; the list may be incomplete")
+    release = merge_flow.active_release_pr(open_prs)
+    if release:
+        hold = {"number": release["number"], "headRefName": release["headRefName"], "updatedAt": release["updatedAt"]}
+        note = merge_flow.release_hold_message(release)
+        if DRY:
+            log(f"[dry] would hold batch #{num}: {note}")
+        else:
+            if b.get("release_hold") != hold:
+                sh("gh", "pr", "comment", str(num), "-R", REPO, "--body", note, check=True)
+                b = dict(b, release_hold=hold)
+                batch_save(b)
+            log(f"batch #{num} held: {note}")
+        return b, False
+    if b.pop("release_hold", None) is not None and not DRY:
+        batch_save(b)
     reviewers = "; ".join(f"#{n}: {ready[n].get('reviewer') or 'reviewed'}" for n in sorted(heads))
     if DRY:
         log(f"[dry] would land batch #{num} at {b['commit'][:8]} ({reviewers})")
