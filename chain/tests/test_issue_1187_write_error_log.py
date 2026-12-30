@@ -2,7 +2,7 @@
 import unittest
 
 from test_issue_1166_unsent_approval import UnsentLandingWriteTests as Rig
-from shared_publisher import Publisher
+from shared_publisher import PendingEffect, Publisher
 
 
 class WriteErrorLogTests(Rig):
@@ -23,6 +23,14 @@ class WriteErrorLogTests(Rig):
                                                           lambda d: None)
         self.assertIn("RuntimeError", logs.output[0])
         self.assertNotIn("private-argv", logs.output[0])
+
+    def test_non_landing_pending_effect_logs_the_type_only(self):
+        def send():
+            raise PendingEffect("private-body")
+        with self.assertLogs("shared_publisher", "WARNING") as logs, self.assertRaises(PendingEffect):
+            Publisher(self.hosts[0], self.claim()).perform("op", "github-command", {}, send, lambda d: None)
+        self.assertIn("PendingEffect", logs.output[0])
+        self.assertNotIn("private-body", logs.output[0])
 
     def github(self, args, **kwargs):
         result = super().github(args, **kwargs)
