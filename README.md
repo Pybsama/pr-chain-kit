@@ -212,6 +212,9 @@ an approved PR's branch is left alone:
    when the same head is red a second time.
 6. A PR that clashes with main, or whose base is older than the limit, takes main through the chain. A PR that clashes
    only with another ready PR (or is stacked on another branch) waits; `batch.json` in the work folder lists it as held.
+7. A green batch waits while an open same-repository `release/*` PR has been updated in the last 24 hours. The batch
+   PR gets a comment with the reason, and `resume` checks again. A release PR merge or close resumes the batch; so
+   does 24 hours without a release PR update. Fork release branches do not hold batches.
 
 While a PR waits, `<work>/exclude.txt` keeps it out of batches (it stays `BATCH-READY`). A hold or blocking label, a
 removed human-approval label, a draft or a withdrawn review ends it `NEEDS-PERSON`. Either one closes an open batch
