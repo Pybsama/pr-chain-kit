@@ -43,7 +43,7 @@ jobs:
             release_metadata_loaded=1
             release_tag=$(python3 -c 'import json; p = json.load(open("initial-plan.json")); print(p.get("previous") or (p.get("tag", "") if p.get("skip") else ""))')
             if [ -n "$release_tag" ]; then
-              release_published_at=$(gh release view "$release_tag" --json publishedAt --jq .publishedAt)
+              release_published_at=$(gh release view "$release_tag" --json publishedAt --jq .publishedAt 2>/dev/null || true)
             fi
             if [ -n "$release_published_at" ] && [ "$release_published_at" != "null" ]; then
               export PR_CHAIN_RELEASE_PUBLISHED_AT="$release_published_at"
