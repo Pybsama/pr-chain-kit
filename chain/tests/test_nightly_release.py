@@ -25,6 +25,22 @@ def check(name, got, want):
 workflow = (ROOT / ".github/workflows/nightly.yml").read_text()
 scheduled_times = re.findall(r'^\s+- cron: "([^"]+)"', workflow, re.MULTILINE)
 check("workflow uses staggered off-hour starts", scheduled_times, ["23 7 * * *", "23 8 * * *", "23 9 * * *"])
+missing_release_lookup = next(
+    line.strip() for line in workflow.splitlines() if "release_published_at=$(gh release view " in line
+)
+missing_release_probe = subprocess.run(
+    [
+        "bash",
+        "-e",
+        "-c",
+        'gh() { return 1; }; release_tag=v1.2.3; '
+        + missing_release_lookup
+        + '; test -z "$release_published_at"',
+    ],
+    capture_output=True,
+    text=True,
+)
+check("missing Release metadata does not abort scheduled planning", missing_release_probe.returncode, 0)
 
 R = pathlib.Path(tempfile.mkdtemp(prefix="nightly--"))
 env = os.environ | {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
