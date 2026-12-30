@@ -800,7 +800,13 @@ def test_land_holds_for_a_recent_same_repository_release_pr(repo: Path, monkeypa
         "isCrossRepository": False,
         "updatedAt": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
     }
-    monkeypatch.setattr(cli, "_gh_open_prs", lambda _repo: [source, release])
+
+    class FreshClient:
+        def prs(self, **kwargs):
+            assert kwargs["max_age"] == 0
+            return [source, release]
+
+    monkeypatch.setattr(cli, "_client_for", lambda _repo: FreshClient())
 
     assert cli.land_window(repo, "origin", "o/r", "main", 42, ()) == 2
     assert not any(call[:2] in (("pr", "review"), ("pr", "merge")) for call in calls)
