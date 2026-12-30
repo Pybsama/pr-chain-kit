@@ -69,8 +69,9 @@ class Publisher:
                 raise
             except Exception as exc:
                 # Only our own messages: another exception can carry the command and its body (#1187).
-                log.warning("%s write failed: %s", kind,
-                            exc if isinstance(exc, PendingEffect) else type(exc).__name__)
+                message = (str(exc) if kind == "github-land" and isinstance(exc, PendingEffect)
+                           else type(exc).__name__)
+                log.warning("%s write failed: %s", kind, message)
                 if reconcile is None:
                     raise PendingEffect(f"{kind} has an unconfirmed outcome") from exc
             else:
