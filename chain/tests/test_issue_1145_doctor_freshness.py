@@ -24,6 +24,7 @@ def load(name, path):
 
 pc = load("issue1145_chain", ROOT / "bin/pr-chain")
 loop = load("issue1145_loop", ROOT / "bin/pr-chain-loop")
+board = load("issue1145_board", ROOT / "bin/pr-chain-board")
 doctor_report = pc.doctor_report
 
 
@@ -115,6 +116,34 @@ class DoctorFreshness(unittest.TestCase):
             stale_row = next(row for row in snapshot["rows"] if row["kind"] == "diagnostics-stale")
             self.assertIn("5m old", stale_row["what"])
             self.assertEqual(snapshot["rows"][0]["kind"], "diagnostics-stale")
+
+    def test_recent_needs_you_rows_are_reconciled_with_open_prs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            report = work / "doctor.json"
+            report.write_text(json.dumps({"ts": "recent", "rows": [
+                {"pr": 42, "kind": "needs-you", "what": "AWAIT-HUMAN", "action": "none"},
+                {"pr": 43, "kind": "needs-you", "what": "AWAIT-HUMAN", "action": "none"},
+            ]}))
+            fresh = time.time() - 60
+            os.utime(report, (fresh, fresh))
+            with (
+                patch.object(board, "WORK", work), patch.object(board, "refresh_pick"),
+                patch.object(board, "pick_cache", {"rows": [{"pr": 43}], "at": time.time(), "busy": False}),
+                patch.object(board.shared_activity, "live_runs", return_value=[]),
+                patch.object(board, "_procs", return_value=[]),
+                patch.object(board.procs, "proc_cwds", return_value={}), patch.object(board, "log_lines", return_value=[]),
+                patch.object(board, "ledger_rows", return_value=[]), patch.object(board, "model_limit_rows", return_value=[]),
+                patch.object(board, "read_threads", return_value={}),
+                patch.object(board.github, "paused_until", return_value=None),
+                patch.object(board, "spend", return_value={"today": 0, "today_usd": 0, "today_runs": 0,
+                                                               "today_missing": 0, "by_end": {}, "by_end_usd": {}}),
+            ):
+                state = board.state()
+
+            active = {row.get("pr") for row in state["problems"] if row.get("kind") == "needs-you"}
+            self.assertNotIn(42, active)
+            self.assertIn(43, active)
 
     def test_snapshot_without_rows_is_invalid_and_never_current(self):
         with tempfile.TemporaryDirectory() as tmp:
