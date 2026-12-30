@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -778,6 +779,32 @@ def test_land_merges_with_the_checked_head_pinned(repo: Path, monkeypatch: pytes
     assert land_window(repo, "origin", "o/r", "main", 42, ()) == 0
     merge = next(c for c in calls if c[:2] == ("pr", "merge"))
     assert merge[merge.index("--match-head-commit") + 1] == _git(repo, "rev-parse", "refs/merge-flow/window")
+
+
+def test_land_holds_for_a_recent_same_repository_release_pr(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import merge_flow as cli
+
+    calls = _land_setup(repo, monkeypatch, {})
+    source = {
+        "number": 1,
+        "isDraft": False,
+        "reviewDecision": "APPROVED",
+        "statusCheckRollup": _GREEN,
+        "baseRefName": "main",
+        "headRefOid": _git(repo, "rev-parse", "refs/merge-flow/pr/1"),
+    }
+    release = {
+        "number": 7,
+        "state": "OPEN",
+        "headRefName": "release/v0.35.0",
+        "isCrossRepository": False,
+        "updatedAt": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+    }
+    monkeypatch.setattr(cli, "_gh_open_prs", lambda _repo: [source, release])
+
+    assert cli.land_window(repo, "origin", "o/r", "main", 42, ()) == 2
+    assert not any(call[:2] in (("pr", "review"), ("pr", "merge")) for call in calls)
+    assert any(call[:2] == ("pr", "comment") and "#7" in call[call.index("--body") + 1] for call in calls)
 
 
 def test_land_counts_a_window_merged_before_the_explicit_merge(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
