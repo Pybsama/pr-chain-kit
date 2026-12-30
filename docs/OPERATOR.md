@@ -194,6 +194,10 @@ A new configuration gets a copy of every text. A copy that nobody edited is only
 corrections of a release reach the agents. A copy counts as edited when it differs from what was copied and from every text released
 before that was recorded, or when it was saved on the board. To keep an old text on purpose, save it on the board's `/wiki` page.
 
+Brief assembly adds the secret-like fixture rule to build, fix, review-fix and redesign briefs even when a saved prompt predates it.
+When an isolated worker rejects a result for secret-like content, the issue or PR state keeps the reason and changed file name;
+the next committer brief includes those details without copying the rejected text.
+
 - Agents have no GitHub access on purpose: they run with a full shell and approvals off, so the script
   strips `GH_TOKEN`/`GITHUB_TOKEN` and points `GH_CONFIG_DIR` at an empty folder. The script posts their
   files (`verdict.md` as PR comments, `new-pr-body.md` as the PR body, `Follow-up:` bullets as issues).
@@ -239,6 +243,8 @@ Batch landing supports GitHub SSH remotes with explicit ports, such as
 | `FETCH-FAILED` | the remote fetch of the PR head failed before its worktree was made: the head is not in the clone yet, or the remote did not answer | nothing: `pick` hands it out again at the same head, 3 times per head; the `fetch-failed` line in `ledger.jsonl` holds the git error |
 | `NOT-OURS` | the PR author is not in `[accounts] authors` | never touched by design |
 | `MERGED` | done | nothing |
+
+If a required batch check waits on a queued GitHub Actions job with no assigned runner, the chain keeps that batch open after the normal wait limit and comments once with the job's requested runner labels. It does not add a strike or plan the same batch again while waiting.
 
 In batch mode, a green batch waits while an open PR from this repository with a `release/*` head was updated in the
 last 24 hours. The batch PR gets a comment naming the release PR, and each `resume` checks again. The batch can land
@@ -370,6 +376,10 @@ retained worktrees with `git worktree remove` and branches with `git branch -d` 
 - `auto` takes the first free PR; with none it builds the first free issue into a DRAFT PR; with none it
   scouts. A free `priority/p0` or `priority/p1` issue goes before a PR of lower priority (`shared_select` in the workflow). `--count 0` returns without starting an auto cycle. A `NO-BUILD` file in the work folder switches
   issue building off.
+- An issue-named remote branch holds an open issue while its PR is open, or while it has no PR and its last
+  commit is newer than `[issues] branch_without_pr_days` (3 days by default). A merged PR keeps the issue out
+  of the build queue and appears on the Issues board as a merged PR with the issue's open state. Closed,
+  unmerged PR branches and stale no-PR branches do not hold the issue. Pick output names the branch and PR state.
 - Before a fresh issue build, a review agent compares the issue with the current code and GitHub history. It closes
   issues it identifies as fixed, superseded, or fully duplicated after posting its explanation and evidence. If an
   open PR covers the issue, the chain waits and reconsiders when that PR closes. A failed or invalid review stops
@@ -493,6 +503,7 @@ is missing from this page or the README.
 | `[board]` | `allowed_hosts` | `[]` | extra Host header authorities accepted for board writes through a proxy or VPN; empty keeps the default loopback host |
 | `[labels]` | `human_approved` | `"human-approved"` | the label that sends an `AWAIT-HUMAN` PR to CI and merge |
 | | `blocked` | `[]` | issue labels the chain never builds |
+| `[issues]` | `branch_without_pr_days` | `3` | keep an issue-named remote branch with no PR from blocking a build after its last commit is this many days old; `0` disables this hold |
 | `[changelog]` | `forbidden` | `[]` | files no fixer or builder may edit (for example `CHANGELOG.md`) |
 | | `fragment_dir` | `""` | a PR that closes an issue must add `<fragment_dir>/<issue>.<section>.md`; empty = no fragment required |
 | `[ui]` | `enabled` | `true` | TOML boolean; `false` turns UI review off, and non-booleans are rejected |
