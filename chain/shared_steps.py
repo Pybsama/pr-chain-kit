@@ -4671,7 +4671,23 @@ def finish(ctx, status, end):
     place_transition_confirmed = False
     place_transition_event = None
     place_transition_reason = None
-    why = ctx.why or end.get("means") or status
+    why = ctx.why
+    if not why and owner.kind == "pr":
+        state_path = getattr(ctx.pc, "state_path", None)
+        if callable(state_path):
+            try:
+                saved_state = json.loads(
+                    state_path(owner.number).read_text(encoding="utf-8")
+                )
+            except (OSError, TypeError, ValueError):
+                saved_state = {}
+            if (
+                isinstance(saved_state, dict)
+                and saved_state.get("status") == status
+                and isinstance(saved_state.get("why"), str)
+            ):
+                why = saved_state["why"]
+    why = why or end.get("means") or status
     try:
         if not owner.authority.verify(owner.resource, owner.generation, owner.run_id):
             ctx.pc.log(
@@ -4717,7 +4733,7 @@ def finish(ctx, status, end):
             owner,
             f"complete:{owner.generation}:{status}",
             stage=progress_stage,
-            message=f"shared run ended with {status}: {why[:200]}",
+            message=f"shared run ended with {status}: {why}",
         )
         if retryable:
             needs_label = getattr(ctx.pc, "NEEDS_PERSON_LABEL", "chain/needs-person")
