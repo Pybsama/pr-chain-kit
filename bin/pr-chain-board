@@ -1408,6 +1408,8 @@ td.k{font-family:var(--mono);font-size:11px;white-space:nowrap}td.d,.dim{color:v
 tr.next td{color:var(--fg)}tr.next td.k{color:var(--hi)}
 .ok{color:var(--hi)!important}.bad{color:var(--bad)!important}.warn{color:var(--warn)!important}
 .why{color:var(--muted);overflow-wrap:anywhere}
+.diagnostic-mobile{display:none}
+@media(max-width:520px){.diagnostic-mobile{display:inline-block;white-space:nowrap;margin-left:.3em}.diagnostic-desktop{display:none}}
 pre{margin:0;font:10.5px/1.6 var(--mono);color:var(--muted);white-space:pre-wrap;word-break:break-word}
 .more{color:var(--faint);font-size:11px;margin-top:3px}
 .rz{touch-action:none;user-select:none;-webkit-user-select:none;position:relative;flex:none}
@@ -1573,7 +1575,7 @@ function paintState(s){window.lastS=s;
  $('log-panel').hidden=!s.log.length;
  $('queue').innerHTML=q.length?'<table>'+q.map(x=>{const free=x.owner==='FREE',n=free&&!nx;if(n)nx=true;
   return `<tr class="${n?'next':''}"><td class="k"><a href="/prs#${x.pr}">#${x.pr}</a></td><td class="d">${x.ui?'UI':''}</td><td class="d">${x.size} lines</td><td class="d">${esc(x.state.toLowerCase())}</td><td class="${free?'':'f'}">${n?'next, updates its branch first':free?'free':esc(x.owner)}</td></tr>`}).join('')+'</table>':'<div class="dim">'+(s.github_paused_until?pausedText(s.github_paused_until):'Loading the PR list…')+'</div>';
- $('problems').innerHTML=(s.problems||[]).length?'<table>'+s.problems.map(q=>`<tr><td class="k">${q.pr?`<a href="/prs#${q.pr}">#${q.pr}</a>`:''}</td><td class="k ${q.kind==='needs-you'||q.kind==='loop-down'?'warn':q.kind==='resting'?'dim':'bad'}">${esc(String(q.kind).replace(/-/g,' '))}</td><td><div class="why">${esc(q.what)}</div></td><td class="f k">${esc(q.action)}</td></tr>`).join('')+'</table>':'<div class="why">No Problems Found</div>';
+ $('problems').innerHTML=(s.problems||[]).length?'<table>'+s.problems.map(q=>{const diagnostic=q.kind==='diagnostics-stale'||q.kind==='diagnostics-refresh-failed',action=esc(q.action);return `<tr><td class="k">${q.pr?`<a href="/prs#${q.pr}">#${q.pr}</a>`:''}</td><td class="k ${q.kind==='needs-you'||q.kind==='loop-down'?'warn':q.kind==='resting'?'dim':'bad'}">${esc(String(q.kind).replace(/-/g,' '))}</td><td><div class="why">${esc(q.what)}${diagnostic?`<span class="diagnostic-mobile">· ${action}</span>`:''}</div></td><td class="f k ${diagnostic?'diagnostic-desktop':''}">${action}</td></tr>`}).join('')+'</table>':'<div class="why">No Problems Found</div>';
  $('ended').innerHTML='<table>'+s.ended.map(e=>`<tr><td class="k"><a href="/prs#${e.pr}">#${e.pr}</a></td><td class="k ${e.status==='MERGED'?'ok':/HUMAN|POLICY/.test(e.status)?'warn':/RESTING|CLOSED/.test(e.status)?'dim':'bad'}">${esc(String(e.status).toLowerCase())}</td><td class="f k">${esc(e.ts)}</td><td class="f k" title="Tokens this chain run used, with its API-rate estimate">${e.tok?tk(e.tok)+us(e.usd):''}</td><td><div class="why">${esc(e.why)}</div></td></tr>`).join('')+'</table>';
  const lg=$('log'),bot=lg.scrollHeight-lg.scrollTop-lg.clientHeight<30;lg.textContent=s.log.map(l=>l.replace(/cwd=\S+/,'').slice(0,150)).join('\n');if(bot)lg.scrollTop=lg.scrollHeight}
 const root=document.documentElement,side=document.querySelector('.side'),grid=document.querySelector('.grid');
