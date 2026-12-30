@@ -383,7 +383,8 @@
     "fail": "ui_fix",
     "stack_down": "STACK-DOWN",
     "no_verdict": "UI-NO-VERDICT",
-    "fetch_failed": "FETCH-FAILED"
+    "fetch_failed": "FETCH-FAILED",
+    "dispute_spent": "RESTING"
    }
   },
   "ui_fix": {
@@ -398,6 +399,7 @@
    "why": "the UI review failed {count} times",
    "next": {
     "fixed": "ui_review",
+    "disputed": "ui_review",
     "nothing": "RESTING",
     "machine_failure": "RECOVERY-RETRY",
     "fetch_failed": "FETCH-FAILED"

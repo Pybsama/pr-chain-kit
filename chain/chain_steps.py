@@ -599,6 +599,10 @@ def agent_ui_review(ctx, args):
     pc = ctx.pc  # a vision model runs ui-slop-review on screenshots and assumes the UI is wrong
     dispute = (getattr(ctx, "st0", None) or {}).get("ui_dispute")
     retry_disputed = isinstance(dispute, dict) and dispute.get("head") == ctx.head
+    retry_used = (getattr(ctx, "st0", None) or {}).get("ui_dispute_retry_head") == ctx.head
+    if retry_disputed and retry_used:
+        ctx.why = "UI fixer disputed the UI findings twice at this head"
+        return "dispute_spent"
     blocked = _blocked_fix(ctx)
     if retry_disputed:
         extra = str(dispute.get("evidence") or "")
@@ -607,7 +611,10 @@ def agent_ui_review(ctx, args):
         ctx.uv, ctx.uvp, ctx.uhead = pc.ui_review(
             ctx.pr, ctx.ui_tag, ctx.head, ctx.a, extra=extra)
         if ctx.uv in ("PASS", "FAIL"):
-            pc.set_state(ctx.pr, ui_dispute="")
+            retry_head = ctx.head if ctx.uv == "FAIL" else ""
+            pc.set_state(ctx.pr, ui_dispute="", ui_dispute_retry_head=retry_head)
+            ctx.st0 = dict(ctx.st0, ui_dispute="", ui_dispute_retry_head=retry_head)
+            ctx.ui_dispute_retry_head = retry_head
     else:
         if dispute:
             pc.set_state(ctx.pr, ui_dispute="")
@@ -637,9 +644,15 @@ def agent_ui_fix(ctx, args):
     if new_head == "FETCH-FAILED":
         return _fetch_failed(ctx, ctx.uhead or ctx.head, note)
     if new_head == "DISPUTE":
-        pc.set_state(pr, ui_dispute={"head": ctx.uhead or ctx.head, "evidence": str(note or "")})
-        ctx.why = "UI fixer disputed the UI findings; see " + str(ctx.uvp)
-        return "nothing"
+        dispute_head = ctx.uhead or ctx.head
+        dispute = {"head": dispute_head, "evidence": str(note or "")}
+        retry_used = (getattr(ctx, "ui_dispute_retry_head", None) == dispute_head
+                      or (getattr(ctx, "st0", None) or {}).get("ui_dispute_retry_head") == dispute_head)
+        pc.set_state(pr, ui_dispute=dispute)
+        ctx.st0 = dict(getattr(ctx, "st0", None) or {}, ui_dispute=dispute)
+        ctx.why = ("UI fixer disputed the UI findings a second time; see " if retry_used
+                   else "UI fixer disputed the UI findings; see ") + str(ctx.uvp)
+        return "nothing" if retry_used else "disputed"
     if new_head is None:
         ctx.why = "UI fixer produced nothing usable: " + note
         return "nothing"
