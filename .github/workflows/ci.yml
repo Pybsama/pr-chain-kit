@@ -131,6 +131,7 @@ jobs:
           test_sandbox_profiles
           test_shared_worker
           test_shared_worker_entry
+          test_issue_358_ui_build_folder
           test_issue_882_output_links
           test_shared_cli_build:test_preflight_closes_resolved_issue_before_starting_builder
           test_shared_cli_build:test_failed_preflight_parks_shared_retry_without_building

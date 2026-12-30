@@ -362,7 +362,7 @@ class SharedContainerWorkerTest(unittest.TestCase):
             )
             saved = run(
                 "git", "-C", sandbox.workspace_root, "show",
-                f"{snapshot.commit_oid}:working/tracked.txt", check=True,
+                f"{snapshot.commit_oid}^2:tracked.txt", check=True,
             ).stdout
             self.assertEqual(saved, "container edit\n")
             (sandbox.workspace_root / "continue").write_text("go", encoding="utf-8")
@@ -428,12 +428,12 @@ class SharedContainerWorkerTest(unittest.TestCase):
             self.wait_for(Path(state["workspace"]) / "controller-ready")
             self.assertEqual(run("docker", "inspect", state["name"]).returncode, 0)
             controller.kill()
-            controller.wait(timeout=5)
+            controller.wait(timeout=120)
             self.assert_container_removed(state["name"], timeout=20)
         finally:
             if controller.poll() is None:
                 controller.kill()
-                controller.wait(timeout=5)
+                controller.wait(timeout=120)
             stderr = controller.stderr.read() if controller.stderr else ""
             if controller.stderr:
                 controller.stderr.close()

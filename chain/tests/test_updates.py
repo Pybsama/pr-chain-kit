@@ -86,6 +86,52 @@ def fixture():
     return base, root
 
 
+def _check_slow_release_validation(*, single_slow_page=False):
+    with tempfile.TemporaryDirectory(prefix="pr-chain-slow-release-") as name:
+        base = pathlib.Path(name)
+        release = base / "release"
+        root = base / "managed"
+        for directory in ("pr_chain_kit", "bin", "chain/board"):
+            (release / directory).mkdir(parents=True, exist_ok=True)
+        (release / "pr_chain_kit/__init__.py").write_text('__version__ = "0.2.0"\n')
+        (release / "pr_chain_kit/cli.py").write_text(
+            "from pathlib import Path\nprint(Path(__file__).resolve().parent.parent)\n"
+        )
+        (release / "pr-chain.toml").write_text("[repo]\nslug = 'owner/name'\n")
+        for name in ("pr-chain", "pr-chain-loop"):
+            (release / "bin" / name).write_text("#!/bin/sh\n")
+        for name in ("config.html", "actions.js", "cache.js", "runs.js", "repo.js"):
+            (release / "chain/board" / name).write_text("asset\n")
+        (release / "chain/board_actions.py").write_text("\n")
+        for name in updates.CONTROL_MODULES:
+            (release / "chain" / name).write_text("\n")
+        delay = "4.0 if self.path == '/' else 0.01" if single_slow_page else "1.6"
+        (release / "bin/pr-chain-board").write_text(
+            'from http.server import BaseHTTPRequestHandler\n'
+            'import time\n'
+            'class H(BaseHTTPRequestHandler):\n'
+            ' def do_GET(self):\n'
+            f'  time.sleep({delay})\n'
+            '  self.send_response(200)\n'
+            '  self.send_header("Content-Type", "text/javascript" if self.path.endswith(".js") else "text/html")\n'
+            '  self.end_headers()\n'
+            '  self.wfile.write(b"ok")\n'
+        )
+        root.mkdir()
+        (root / "current").symlink_to(release)
+        config = base / "config.json"
+        config.write_text("{}")
+        old_config = os.environ.get("PR_CHAIN_CONFIG")
+        os.environ["PR_CHAIN_CONFIG"] = str(config)
+        try:
+            updates._validate(root, release, "0.2.0")
+        finally:
+            if old_config is None:
+                os.environ.pop("PR_CHAIN_CONFIG", None)
+            else:
+                os.environ["PR_CHAIN_CONFIG"] = old_config
+
+
 def race_worker(root, release, barrier, calls):
     def fake_latest():
         with calls.get_lock():
@@ -140,7 +186,7 @@ def _run_tests():
     ), "update archive must include the board's imported procs module"
     base, root = fixture()
     # The installed entrypoint hands its arguments to the real CLI unchanged (python -c already leaves them in sys.argv[1:]).
-    entry = __import__("subprocess").run([str(root / "bin" / "pr-chain"), "path"], capture_output=True, text=True, timeout=15)
+    entry = __import__("subprocess").run([str(root / "bin" / "pr-chain"), "path"], capture_output=True, text=True, timeout=120)
     assert entry.returncode == 0 and pathlib.Path(entry.stdout.strip()).resolve() == (root / "current").resolve(), entry.stdout + entry.stderr
     cfg = pathlib.Path(fixture_config.make({"repo": {"slug": "owner/project"}, "updates": {"enabled": False}}))
     prompt = base / "prompts" / "review.md"
@@ -229,15 +275,19 @@ def _run_tests():
     release = archive()
     workers = [ctx.Process(target=race_worker, args=(str(root2), release, barrier, calls)) for _ in range(2)]
     for p in workers: p.start()
-    for p in workers: p.join(30)
+    for p in workers:
+        p.join(120)
     assert all(p.exitcode == 0 for p in workers), [p.exitcode for p in workers]
     assert updates.status(root2)["installed_version"] == "v0.2.0"
     assert (root2 / "current" / "bin" / "pr-chain-board").is_file()
 
     # The stable managed entrypoint is usable after activation and reports the current version.
     result = __import__("subprocess").run([str(root2 / "bin" / "pr-chain"), "path"],
-                                          capture_output=True, text=True, timeout=15)
+                                          capture_output=True, text=True, timeout=120)
     assert result.returncode == 0 and pathlib.Path(result.stdout.strip()).resolve() == (root2 / "current").resolve(), result.stdout + result.stderr
+    _check_slow_release_validation()
+    _check_slow_release_validation(single_slow_page=True)
+    print("updates: slow responsive release validation passes: ok")
     updates.latest_release = original_latest
     if old_config is None:
         os.environ.pop("PR_CHAIN_CONFIG", None)

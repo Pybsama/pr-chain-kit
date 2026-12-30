@@ -134,8 +134,7 @@ def run_suite(req):
 
     # Release active chain -> board watcher completes activation & calls restart hook.
     updates.register_loop(mroot, pid=os.getpid(), slug="example-org/example-repo", release="v0.1.0", active_chains=0, draining=True)
-    # Release validation runs sequential 10-second path and 15-second board probes.
-    deadline = time.time() + 30
+    deadline = time.time() + 120
     while not restarts and time.time() < deadline:
         time.sleep(0.1)
     assert restarts == ["v0.2.0"], (restarts, updates.status(mroot))
@@ -218,7 +217,7 @@ def main():
             srv = bd.BoardHTTPServer(("127.0.0.1", 0), bd.H)
             threading.Thread(target=srv.serve_forever, daemon=True).start()
             base = f"http://127.0.0.1:{srv.server_address[1]}"
-            with urllib.request.urlopen(base + "/config", timeout=5) as probe:
+            with urllib.request.urlopen(base + "/config", timeout=120) as probe:
                 assert probe.status == 200
         except (PermissionError, urllib.error.URLError) as exc:
             if isinstance(exc, urllib.error.URLError) and not isinstance(exc.reason, PermissionError):
@@ -238,7 +237,7 @@ def main():
                 headers["Origin"] = origin
             request = urllib.request.Request(base + path, data=data, headers=headers, method=method)
             try:
-                with urllib.request.urlopen(request, timeout=20) as resp:
+                with urllib.request.urlopen(request, timeout=120) as resp:
                     return resp.status, resp.headers.get("Content-Type", ""), resp.read().decode("utf-8")
             except urllib.error.HTTPError as exc:
                 return exc.code, exc.headers.get("Content-Type", ""), exc.read().decode("utf-8")

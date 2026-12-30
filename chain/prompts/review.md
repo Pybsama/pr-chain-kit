@@ -77,7 +77,8 @@ Write {{DIR}}/verdict.md. Line 1 is exactly `PASS` or `FAIL`, nothing else on th
 starting at the left edge with no leading spaces:
 `head {{HEAD}}`
 `base {{MAIN}}`
-`Accepts:` one line per accept.md item, at most 8: the item - met by <path>:<line> - proven by <test or probe>, or NOT MET
+`Accepts:` one line per accept.md item: the item - met by <path>:<line> - proven by <test or probe>, or NOT MET
+`Optional check decisions:` each red one: caused by this pull request, also red on the base for another reason, or unrelated, and why
 `Commands:` each command you ran with its result line, at most 15 lines
 `Not read:` anything you skipped, or none
 `Findings:` then one bullet per finding in this exact shape:

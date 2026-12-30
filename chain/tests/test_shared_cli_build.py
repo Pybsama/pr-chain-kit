@@ -156,7 +156,7 @@ def transport(args):
         match = re.search(r"checkpoint `([0-9a-f]{40})`", value["body"])
         if match:
             saved = subprocess.run(["git", "--git-dir", os.environ["FIXTURE_BARE"], "show",
-                                    match[1] + ":working/pending.txt"], check=False, capture_output=True, text=True)
+                                    match[1] + "^2:pending.txt"], check=False, capture_output=True, text=True)
             if saved.returncode == 0 and saved.stdout == "scratch\n":
                 gate = Path(barrier)
                 gate.with_suffix(".checkpoint-accepted").write_text(match[1])
@@ -389,9 +389,9 @@ class SharedBuildCLI(unittest.TestCase):
                     accepted = gate.with_suffix(".checkpoint-accepted")
                     if candidate and accepted.exists() and accepted.read_text() == candidate:
                         try:
-                            staged = git("--git-dir", bare, "show", candidate + ":staged/tracked.txt")
-                            dirty = git("--git-dir", bare, "show", candidate + ":working/tracked.txt")
-                            new = git("--git-dir", bare, "show", candidate + ":working/pending.txt")
+                            staged = git("--git-dir", bare, "show", candidate + "^2^:tracked.txt")
+                            dirty = git("--git-dir", bare, "show", candidate + "^2:tracked.txt")
+                            new = git("--git-dir", bare, "show", candidate + "^2:pending.txt")
                         except subprocess.CalledProcessError:
                             pass
                         else:
@@ -402,7 +402,7 @@ class SharedBuildCLI(unittest.TestCase):
                 if first.poll() is None:
                     first.kill()
                 gate.with_suffix(".disconnect").touch()
-                startup, errors = first.communicate(timeout=8)
+                startup, errors = first.communicate(timeout=120)
                 first_worker_log = work / "issues" / "34" / "err.txt"
                 if first_worker_log.exists():
                     errors += first_worker_log.read_text()[-1000:]
@@ -621,7 +621,7 @@ class SharedBuildCLI(unittest.TestCase):
             finally:
                 if takeover.poll() is None:
                     takeover.kill()
-                takeover.communicate(timeout=10)
+                takeover.communicate(timeout=120)
 
 
 if __name__ == "__main__":

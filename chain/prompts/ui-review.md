@@ -40,7 +40,7 @@ So any behavior that needs a reply, a peer or a timed event must be STAGED. Stag
       A proof stages replies, peers and timing against the real built frontend and saves screenshots. Read its first 30 lines
       and `grep -n "process.env" <proof file>` for its switches (a scenario filter, a build folder, a browser path). {{WT}} is your own
       disposable worktree: building in it is allowed. From `{{WT}}/{{FE}}` run
-      `npm run build 2>&1 | tail -5` (skip when `dist/` exists) and
+      `npm run build 2>&1 | tail -5` (skip when `dist/index.html` exists; only the project's build folder is writable there) and
       `{{PW_CACHE}} HOME={{SCRATCH_HOME}}{{ENV}} <scenario switch> node tests/<proof>.mjs {{DIR}}/proof 2>&1 | tail -30`
       (the scenario switch is an env variable such as `HISTORY_PROOF_SCENARIOS=<scenario name>`; the browsers path is needed because the scratch HOME has no browser).
       Then copy the one or two proof screenshots that show the behavior to `{{SHOTS}}/proof-<name>.png`: only PNG files at the

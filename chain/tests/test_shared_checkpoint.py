@@ -157,6 +157,7 @@ def make_finish_context(root, repo, authority, resource, policy, info, head, run
         branch_head=lambda value: value["headRefOid"],
         fetch=lambda _info: None,
         log=lambda _message: None,
+        scrub=str,
         ledger=lambda **_fields: None,
         set_shared_owner=lambda _owner: None,
     )
@@ -385,7 +386,7 @@ class SharedCheckpointTest(unittest.TestCase):
         self.assertEqual((repo / ".git" / "index").read_bytes(), before_index)
         self.assertEqual(git(repo, "status", "--porcelain=v1"), before_status)
         self.assertEqual(
-            git(repo, "rev-parse", f"{checkpoint.commit_oid}^"), before_head
+            git(repo, "rev-parse", f"{checkpoint.commit_oid}^2^^"), before_head
         )
         valid = validate_checkpoint(
             repo,
@@ -435,6 +436,41 @@ class SharedCheckpointTest(unittest.TestCase):
             )
         )
         self.assertNotIn("ignored.data", status)
+
+    def test_restore_accepts_additive_manifest_field(self):
+        repo = make_repo(self.tmp / "repo")
+        (repo / "plain.txt").write_text("saved work\n", encoding="utf-8")
+        canonical_json = shared_checkpoint._canonical_json
+
+        def serialize_with_new_field(value):
+            if isinstance(value, dict) and "schema_version" in value:
+                value = dict(value)
+                value["new_optional_field"] = "manifest extension"
+            return canonical_json(value)
+
+        with patch.object(
+            shared_checkpoint, "_canonical_json", side_effect=serialize_with_new_field
+        ):
+            checkpoint = capture(
+                repo, self.resource, workflow_state={"saved": True}
+            )
+
+        restored = restore_checkpoint(
+            repo,
+            checkpoint.commit_oid,
+            self.tmp / "restored-with-additive-manifest-field",
+            repository="example/project",
+            resource=self.resource,
+            generation="generation-1",
+            run_id="run-1",
+        )
+        self.assertEqual(
+            (restored.worktree / "plain.txt").read_text(encoding="utf-8"),
+            "saved work\n",
+        )
+        self.assertEqual(
+            restored.manifest["new_optional_field"], "manifest extension"
+        )
 
     def test_staged_private_path_is_removed_from_checkpoint_tree(self):
         repo = make_repo(self.tmp / "repo")
