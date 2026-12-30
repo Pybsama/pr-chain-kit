@@ -231,5 +231,31 @@ def test_queued_job_without_runner_keeps_batch_open_and_reports_labels_once(monk
     assert commands
 
 
+def test_queued_runner_wait_comments_once_per_run_when_jobs_change(monkeypatch):
+    monkeypatch.setattr(pc, "DRY", False)
+    comments = []
+
+    def sh(*args, **_kwargs):
+        comments.append(args[args.index("--body") + 1])
+        return types.SimpleNamespace(stdout="", returncode=0, stderr="")
+
+    monkeypatch.setattr(pc, "sh", sh)
+    monkeypatch.setattr(pc, "batch_save", lambda _batch: None)
+    batch = {"pr": 900}
+    first = {
+        "run_id": "1777",
+        "jobs": [
+            {"name": "ci/mac", "labels": ["macos-15"]},
+            {"name": "ci/linux", "labels": ["linux"]},
+        ],
+    }
+    after = pc.batch_wait_for_runner(batch, first)
+    second = {"run_id": "1777", "jobs": [{"name": "ci/linux", "labels": ["linux"]}]}
+
+    pc.batch_wait_for_runner(after, second)
+
+    assert len(comments) == 1
+
+
 if __name__ == "__main__":
     raise SystemExit(__import__("pytest").main([__file__, "-q"]))
