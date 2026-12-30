@@ -130,5 +130,106 @@ def test_running_required_job_uses_shorter_cap_before_idle_wait(monkeypatch):
     assert comments == ["Closed: checks did not finish in 30 min (" + ", ".join(pc.kit.CHECKS) + "); planning again."]
 
 
+def test_queued_job_without_runner_keeps_batch_open_and_reports_labels_once(monkeypatch, tmp_path):
+    member_head = "c" * 40
+    base = "e" * 40
+    run_id = 998
+    run_url = f"https://github.com/{pc.REPO}/actions/runs/{run_id}/job/9981"
+    limit = pc.LIM["ci_wait_max_minutes"]
+    required = list(pc.kit.CHECKS)
+    rollup = [
+        {"name": name, "status": "SUCCESS", "conclusion": "SUCCESS", "completedAt": stamp(limit + 10)}
+        for name in required
+    ]
+    runner_check = next((name for name in required if name.casefold() == "ci/tests"), required[0])
+    rollup = [
+        {"name": name, "status": "QUEUED", "conclusion": "", "detailsUrl": run_url}
+        if name == runner_check else check
+        for name, check in zip(required, rollup)
+    ]
+    batch = {
+        "pr": 900,
+        "commit": "a" * 40,
+        "base": base,
+        "branch": "merge-flow/batch",
+        "opened": stamp(limit + 10),
+        "heads": {"1": member_head},
+        "queue": [],
+        "held": [],
+    }
+    view = {
+        "state": "OPEN",
+        "isDraft": False,
+        "headRefOid": batch["commit"],
+        "baseRefName": pc.CFG.branch,
+        "statusCheckRollup": rollup,
+    }
+    job = {
+        "id": 9981,
+        "name": "ci/agent-shell-sandbox-macos",
+        "status": "queued",
+        "runner_id": None,
+        "runner_name": None,
+        "labels": ["self-hosted", "macos-15"],
+        "steps": [],
+    }
+
+    def gh_json(*args):
+        if args[:2] == ("pr", "view"):
+            return view
+        if args[:1] == ("api",) and args[1].endswith(f"/actions/runs/{run_id}/jobs?per_page=100"):
+            return {"jobs": [job]}
+        raise AssertionError(args)
+
+    commands = []
+    comments = []
+    closes = []
+
+    def sh(*args, **_kwargs):
+        commands.append(args)
+        if args[:2] == ("gh", "pr") and "--body" in args:
+            comments.append(args[args.index("--body") + 1])
+        output = f"{base}\n" if "rev-parse" in args else ""
+        return types.SimpleNamespace(stdout=output, returncode=0, stderr="")
+
+    def batch_end(current, comment, _rows, _red=None):
+        closes.append(comment)
+        return dict(current, pr=None)
+
+    monkeypatch.setattr(pc, "BATCH", tmp_path / "batch.json")
+    monkeypatch.setattr(pc, "DRY", False)
+    monkeypatch.setattr(pc, "gh_json", gh_json)
+    monkeypatch.setattr(pc, "sh", sh)
+    monkeypatch.setattr(pc, "batch_end", batch_end)
+
+    after, may_plan = pc.batch_open_step(
+        batch,
+        {1: member_head},
+        {1: {"gate_head": member_head}},
+        [],
+        {},
+        set(),
+    )
+    again, may_plan_again = pc.batch_open_step(
+        after,
+        {1: member_head},
+        {1: {"gate_head": member_head}},
+        [],
+        {},
+        set(),
+    )
+
+    assert after["pr"] == 900
+    assert again["pr"] == 900
+    assert may_plan is False
+    assert may_plan_again is False
+    assert closes == []
+    assert "red" not in after
+    assert len(comments) == 1
+    assert "ci/agent-shell-sandbox-macos" in comments[0]
+    assert "macos-15" in comments[0]
+    assert commands
+
+
 if __name__ == "__main__":
     raise SystemExit(__import__("pytest").main([__file__, "-q"]))
