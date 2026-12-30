@@ -13,6 +13,7 @@ Version: one patch step past the newest vX.Y.Z tag, unless chain/migrations.json
 minor or breaking release with its migration notes); then that version.
 """
 import json
+import os
 import re
 import subprocess
 import sys
@@ -73,12 +74,17 @@ def notes(base, root=ROOT):
     return "\n\n".join(out) + "\n" if out else "No release notes were filed for this window.\n"
 
 
-def plan(root=ROOT):
+def plan(root=ROOT, event_name=None):
     tag = latest_tag(root)
     base = base_of(tag, root)
     head = git("rev-parse", "HEAD", root=root)
     if base and git("rev-list", "--count", f"{base}..{head}", root=root) == "0":
         return {"skip": True, "why": f"nothing merged since {tag}", "tag": tag, "base": base}
+    event_name = event_name or os.environ.get("GITHUB_EVENT_NAME", "")
+    if event_name == "schedule" and tag:
+        released_at = int(git("log", "-1", "--format=%ct", f"{tag}^{{commit}}", root=root))
+        if time.time() - released_at < 12 * 60 * 60:
+            return {"skip": True, "why": f"newest release {tag} is less than 12 hours old", "tag": tag, "base": base}
     version = next_version(tag, root)
     return {
         "skip": False,

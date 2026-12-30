@@ -6,7 +6,9 @@ name: nightly release
 # pr_chain_kit/__init__.py; only the tag is pushed. PyPI is not part of the nightly.
 on:
   schedule:
-    - cron: "0 9 * * *"  # 02:00 Mountain standard time
+    - cron: "23 7 * * *"  # Staggered off the hour to reduce start delays.
+    - cron: "23 8 * * *"
+    - cron: "23 9 * * *"
   workflow_dispatch:
 
 permissions:
