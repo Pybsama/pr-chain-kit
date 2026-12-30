@@ -231,6 +231,66 @@ def test_queued_job_without_runner_keeps_batch_open_and_reports_labels_once(monk
     assert commands
 
 
+def test_queued_jobs_api_error_past_timeout_keeps_batch_open_without_strike(monkeypatch, tmp_path):
+    limit, member_head, base, run_id = pc.LIM["ci_wait_max_minutes"], "c" * 40, "e" * 40, 77
+    run_url = f"https://github.com/{pc.REPO}/actions/runs/{run_id}/job/1"
+    required = list(pc.kit.CHECKS)
+    rollup = [
+        {"name": name, "status": "SUCCESS", "conclusion": "SUCCESS", "completedAt": stamp(limit + 10)}
+        for name in required
+    ]
+    rollup = [
+        dict(check, status="QUEUED", conclusion="", detailsUrl=run_url)
+        if check["name"].casefold() == "ci/tests" else check
+        for check in rollup
+    ]
+    batch = {
+        "pr": 900,
+        "commit": "a" * 40,
+        "base": base,
+        "branch": "merge-flow/batch",
+        "opened": stamp(limit + 10),
+        "heads": {"1": member_head},
+        "queue": [],
+        "held": [],
+    }
+    view = {
+        "state": "OPEN",
+        "isDraft": False,
+        "headRefOid": batch["commit"],
+        "baseRefName": pc.CFG.branch,
+        "statusCheckRollup": rollup,
+    }
+
+    def gh_json(*args):
+        if args[:2] == ("pr", "view"):
+            return view
+        raise RuntimeError("HTTP 503")
+
+    closes, strikes = [], []
+    monkeypatch.setattr(pc, "BATCH", tmp_path / "batch.json")
+    monkeypatch.setattr(pc, "DRY", False)
+    monkeypatch.setattr(pc, "gh_json", gh_json)
+    monkeypatch.setattr(
+        pc,
+        "sh",
+        lambda *args, **kwargs: types.SimpleNamespace(
+            stdout=f"{base}\n" if "rev-parse" in args else "", returncode=0, stderr=""
+        ),
+    )
+    monkeypatch.setattr(pc, "batch_strikes", lambda *args, **kwargs: (strikes.append(args), {"strikes": [1]})[1])
+    monkeypatch.setattr(
+        pc,
+        "batch_end",
+        lambda current, why, rows, red=None: (closes.append((why, red)), dict(current, pr=None))[1],
+    )
+
+    after, may_plan = pc.batch_open_step(batch, {1: member_head}, {1: {"gate_head": member_head}}, [], {}, set())
+
+    assert after["pr"] == 900 and not closes and not strikes
+    assert may_plan is False
+
+
 def test_queued_runner_wait_comments_once_per_run_when_jobs_change(monkeypatch):
     monkeypatch.setattr(pc, "DRY", False)
     comments = []
