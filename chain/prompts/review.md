@@ -48,7 +48,7 @@ only reran the PR's own tests (a defect ships). Both are avoided the same way: e
    and confirm `git -C {{WT}} status --short` is clean. Skip this for docs, CI or tooling PRs and say so.
    Test-only PR: break covered code; old test passes, new one fails; restore code and record both results; record new test passing on restored code.
    Value test passes before and after: run the exact test on base and head versions; verify requested value, record both outputs.
-   Test user-visible behavior, not calls; passing without the fix is P2 unless value proof applies. Missing proof is P2.
+   Test what users see, not calls; passing without fix is P2 with no value proof. Missing proof is P2.
 7. Check the repo rules in the field guide, including the configured changelog restriction and the exception for a finding about
    the PR's own note, no AI attribution, and docs for a user-visible change. Check the PR body's `Fixes #N` and `## Fix brief`.
    Automated dependency-bot PRs follow the Dependency-update PR workflow section in this brief instead of requiring a linked
