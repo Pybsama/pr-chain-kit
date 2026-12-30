@@ -1,5 +1,5 @@
 """A default branch beginning with dashes must remain fetchable by fold."""
-import fixture_config  # noqa: E402,I001
+import fixture_config  # noqa: I001
 import json
 import os
 import subprocess
@@ -83,7 +83,8 @@ class FoldDashedDefaultBranch(unittest.TestCase):
 
     def test_fold_fetches_dashed_base_and_pull_request_branch(self):
         result = subprocess.run(
-            [sys.executable, "-B", str(FOLD), "1"], env=self.fold_env, capture_output=True, text=True,
+            [sys.executable, "-B", str(FOLD), "1"], env=self.fold_env,
+            capture_output=True, text=True, check=False,
         )
 
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
