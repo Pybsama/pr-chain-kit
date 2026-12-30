@@ -4178,12 +4178,13 @@ def missing_optional_check_reviews(verdict, attention, issue_text=""):
     accepts = accepts_section.group(1).splitlines() if accepts_section else []
     findings_section = re.search(r"(?ims)^Findings:\s*\n(.*?)(?=^Follow-up:|\Z)", verdict)
     findings = findings_section.group(1).splitlines() if findings_section else []
-    issue_text = issue_text.casefold()
+    issue_text = str(issue_text or "")
     missing = []
     causes = ("caused by this pull request", "caused by this pr", "also red on the base for another reason",
               "unrelated")
 
     def explained(line):
+        line = line.casefold()
         for cause in causes:
             tail = line.partition(cause)[2]
             if tail:
@@ -4191,20 +4192,18 @@ def missing_optional_check_reviews(verdict, attention, issue_text=""):
         return False
 
     def issue_names_check(name):
-        folded_name = name.casefold()
-        escaped_name = re.escape(folded_name)
+        escaped_name = re.escape(name)
         for line in issue_text.splitlines():
-            if f"`{folded_name}`" in line:
+            if re.search(rf"`{escaped_name}`", line, flags=re.IGNORECASE):
                 return True
-            match = re.search(rf"(?<![\w.-]){escaped_name}(?![\w.-])", line)
+            match = re.search(rf"(?<![\w.-]){escaped_name}(?![\w.-])", line, flags=re.IGNORECASE)
             if match:
                 nearby = line[max(0, match.start() - 40):match.end() + 40]
-                if re.search(r"\b(?:check|job|workflow|status)\b", nearby):
+                if re.search(r"\b(?:check|job|workflow|status)\b", nearby, flags=re.IGNORECASE):
                     return True
         return False
 
-    check_names = (tuple(item["name"].casefold() for item in attention)
-                   + tuple(str(name).casefold() for name in kit.CHECKS))
+    check_names = tuple(str(name) for name in kit.CHECKS) + tuple(item["name"] for item in attention)
 
     def row_starts_with(line, name):
         return bool(re.match(
@@ -4212,16 +4211,17 @@ def missing_optional_check_reviews(verdict, attention, issue_text=""):
             r"(?=\s*(?:[:—–]|$)|\s+\(optional check run\)(?=\s*(?:[:—–,]|$))"
             r"|\s+(?:-\s|(?:check|job|failure|failed|red|is|was)\b))",
             line,
+            flags=re.IGNORECASE,
         ))
 
     def is_row_for(line, name):
         """A row is for a check when it backticks the name or starts with the longest matching name."""
-        if f"`{name}`" in line:
+        if re.search(rf"`{re.escape(name)}`", line, flags=re.IGNORECASE):
             return True
         if not row_starts_with(line, name):
             return False
         return not any(
-            len(other) > len(name) and other.startswith(name) and row_starts_with(line, other)
+            len(other) > len(name) and row_starts_with(other, name) and row_starts_with(line, other)
             for other in check_names
         )
 
@@ -4231,8 +4231,8 @@ def missing_optional_check_reviews(verdict, attention, issue_text=""):
         if not accepts_section:
             missing.append(item["name"])
             continue
-        name = item["name"].casefold()
-        rows = [line.casefold() for line in lines if is_row_for(line.casefold(), name)]
+        name = item["name"]
+        rows = [line for line in lines if is_row_for(line, name)]
         if not rows:
             missing.append(item["name"])
         elif not any(explained(line) for line in rows):
@@ -4240,16 +4240,19 @@ def missing_optional_check_reviews(verdict, attention, issue_text=""):
             continue
         issue_named = issue_names_check(item["name"])
         if issue_named:
-            accept_rows = [line.casefold() for line in accepts if is_row_for(line.casefold(), name)]
-            if not accept_rows or not any(re.search(r"\bnot met\b|\bproven by\b\s+\S+", line) for line in accept_rows):
+            accept_rows = [line for line in accepts if is_row_for(line, name)]
+            if not accept_rows or not any(re.search(r"\bnot met\b|\bproven by\b\s+\S+", line,
+                                                    flags=re.IGNORECASE) for line in accept_rows):
                 missing.append(item["name"])
                 continue
-        base_failure = any("also red on the base for another reason" in line for line in rows)
-        pr_caused = any("caused by this pull request" in line or "caused by this pr" in line for line in rows)
+        base_failure = any("also red on the base for another reason" in line.casefold() for line in rows)
+        pr_caused = any("caused by this pull request" in line.casefold()
+                        or "caused by this pr" in line.casefold() for line in rows)
         if (issue_named or pr_caused) and not base_failure:
             failed_with_finding = (verdict.splitlines()[0:1] == ["FAIL"] and any(
                 re.match(r"\s*-\s+P[012]\b", line)
-                and re.search(rf"(?<![\w./-]){re.escape(name)}(?![\w/-])", line.casefold()) for line in findings))
+                and re.search(rf"(?<![\w./-]){re.escape(name)}(?![\w/-])", line, flags=re.IGNORECASE)
+                for line in findings))
             if not failed_with_finding:
                 missing.append(item["name"])
     return missing
