@@ -87,6 +87,20 @@ class UnbacktickedRowTest(OptionalCheckReview):
             self.pc.missing_optional_check_reviews(text, attention, "The BUILD check is unrelated."), [], row
         )
 
+    def test_issue_mention_of_longer_check_does_not_name_red_prefix(self):
+        self.pc.kit.CHECKS = ("ci/tests",)
+        self.rollup = [
+            {"__typename": "CheckRun", "name": "ci/tests", "status": "COMPLETED", "conclusion": "SUCCESS"},
+            {"__typename": "CheckRun", "name": "build", "status": "COMPLETED", "conclusion": "FAILURE"},
+            {"__typename": "CheckRun", "name": "build failed", "status": "COMPLETED", "conclusion": "SUCCESS"},
+        ]
+        _evidence, attention = self.pc.ci_evidence(HEAD, include_attention=True)
+        row = "- build — unrelated: this is a distinct check."
+        text = verdict(row, accepts="- build behavior - met by x.py:1 - proven by test")
+        self.assertEqual(
+            self.pc.missing_optional_check_reviews(text, attention, "The build failed check is already green."), [], row
+        )
+
     def test_finding_for_case_distinct_check_does_not_count(self):
         attention = [{"name": "build", "state": "red"}, {"name": "BUILD", "state": "other"}]
         text = verdict(
