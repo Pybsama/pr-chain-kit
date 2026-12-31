@@ -141,6 +141,14 @@ class AuditLastMessage(unittest.TestCase):
         self.assertIsNone(result)
         self.assertFalse(verdict_path.exists())
 
+    def test_truncated_last_assistant_record_does_not_reuse_an_earlier_fail(self):
+        outdir = self.root / "truncated-transcript"
+        outdir.mkdir()
+        transcript = json.dumps(assistant(complete_fail())) + '\n{"type":"assistant","message":{"content":'
+        (outdir / "out.jsonl").write_text(transcript, encoding="utf-8")
+        recovered = self.pc.audit_fail_from_last_message(outdir, PR, HEAD, BASE)
+        self.assertIsNone(recovered)
+
 
 if __name__ == "__main__":
     unittest.main()
