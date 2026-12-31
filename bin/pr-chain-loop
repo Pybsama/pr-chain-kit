@@ -441,6 +441,7 @@ def main():
                         status.update(status="success" if p.returncode == 0 else "failed",
                                       attempted_at=completed_at, completed_at=completed_at, return_code=p.returncode)
                         write_json_atomic(WORK / doctor_report.REFRESH_STATUS_NAME, status, indent=1)
+                        doctor_attempt = completed_at
                         say("doctor report refreshed" if p.returncode == 0 else f"doctor report refresh failed (exit {p.returncode})")
                     continue
                 say(f"#{pr} ended {ended(pr, p, log, pos)}")
