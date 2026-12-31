@@ -70,6 +70,15 @@ class UnbacktickedRowTest(OptionalCheckReview):
         row = "- strasse — unrelated: this green check is separate."
         self.assertEqual(self.pc.missing_optional_check_reviews(verdict(row), attention), ["straße"], row)
 
+    def test_ascii_case_distinct_check_names_do_not_match(self):
+        attention = [{"name": "build", "state": "red"}, {"name": "BUILD", "state": "other"}]
+        row = "- BUILD — unrelated: this uppercase check succeeded."
+        self.assertEqual(self.pc.missing_optional_check_reviews(verdict(row), attention), ["build"], row)
+
+    def test_backticked_name_in_explanation_does_not_match_row(self):
+        row = "- other-check — unrelated: the `screenshot-proof` job is outside this change."
+        self.assertEqual(self.missing(row), [OPTIONAL], row)
+
     def test_unicode_case_insensitive_match_does_not_merge_distinct_names(self):
         self.rollup = [
             {"__typename": "CheckRun", "name": "ci/tests", "status": "COMPLETED", "conclusion": "SUCCESS"},
