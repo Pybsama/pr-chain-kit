@@ -217,6 +217,35 @@ class DoctorFreshness(unittest.TestCase):
             self.assertEqual(snapshot["rows"][0]["kind"], "diagnostics-stale")
             self.assertIn("No diagnostic snapshot is available", snapshot["rows"][0]["what"])
 
+    def test_read_only_refresh_recovers_malformed_previous_snapshot(self):
+        class Client:
+            @staticmethod
+            def prs(**_kwargs):
+                return []
+
+        for previous in ("{broken json", "[]", "null", '"legacy"'):
+            with self.subTest(previous=previous), tempfile.TemporaryDirectory() as tmp:
+                work = Path(tmp)
+                report = work / "doctor.json"
+                report.write_text(previous)
+                with (
+                    patch.object(pc, "WORK", work),
+                    patch.object(pc, "DOCTOR", report),
+                    patch.object(pc, "pr_state_files", return_value=[]),
+                    patch.object(pc, "gh_client", return_value=Client()),
+                    patch.object(pc.chain_engine, "workflow_differences", return_value=[]),
+                    patch.object(pc, "system_temp_warning", return_value=None),
+                    patch.object(pc, "github_lines", return_value=[]),
+                    patch.object(pc, "loop_alive", return_value=True),
+                    patch.object(pc, "build_history", return_value=[]),
+                ):
+                    pc.doctor(report_only=True)
+
+                snapshot = json.loads(report.read_text())
+                self.assertIsInstance(snapshot, dict)
+                self.assertEqual(snapshot["rows"], [])
+                self.assertEqual(doctor_report.refresh_status(work)["status"], "success")
+
     def test_failed_refresh_is_visible_even_while_last_snapshot_is_fresh(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
