@@ -749,7 +749,11 @@ def make_stage_home(profile=None):
     base.mkdir(parents=True, exist_ok=True)
     if base.is_symlink():
         raise RuntimeError("stage HOME base must not be a symlink")
-    return Path(tempfile.mkdtemp(prefix="stage-", dir=base))
+    home = Path(tempfile.mkdtemp(prefix="stage-", dir=base))
+    if base.is_symlink() or not home.resolve().is_relative_to(Path(CFG.work).resolve()):
+        remove_stage_home(home)
+        raise RuntimeError("stage HOME base must not be a symlink or escape the work folder")
+    return home
 
 
 def remove_stage_home(path) -> None:
