@@ -4403,7 +4403,28 @@ def _needs_a_person(ctx, info):
     return ctx.pc.classify_dependency_pr(info).needs_human or (screens and not ctx.a.vision_ok and not ctx.a.no_human)
 
 
+def _read_change_kind(ctx):
+    """Set what pr_open sets for the picture review and the question to a person, on a route that skips pr_open (#1255).
+    False when it cannot be read: without it the run would land and ask nobody."""
+    try:
+        info = ctx.info or ctx.pc.pr_info(ctx.pr)
+        screens = any(ctx.pc.UI_RE.search(row["path"]) for row in info["files"])
+        dep = ctx.pc.classify_dependency_pr(info)
+    except Exception as exc:  # noqa: BLE001 -- unreadable files or dependency: nothing lands on a guess
+        ctx.why = f"cannot read the changed files or the kind of update of #{ctx.pr}: {type(exc).__name__} {str(exc)[:160]}"
+        return False
+    ctx.info, ctx.ui, ctx.dep, ctx.need_ui = info, screens, dep, screens and not ctx.a.vision_ok
+    return True
+
+
 def shared_resume_dispatch(ctx, args):
+    route = _resume_route(ctx)
+    if route == "resume_seed_check" and not _read_change_kind(ctx):
+        return "unknown"
+    return route
+
+
+def _resume_route(ctx):
     if (
         not ctx.shared.verified
         or ctx.shared.owner is None
@@ -4500,18 +4521,12 @@ def shared_resume_dispatch(ctx, args):
             ctx.head = saved_head
             ctx.st0 = dict(state)
             ctx.rested = state.get("rest_total") or 0
-            ui_re = getattr(ctx.pc, "UI_RE", None)
-            ctx.ui = bool(ui_re and any(
-                ui_re.search(file["path"])
-                for file in (info.get("files") or [])
-                if isinstance(file, dict) and isinstance(file.get("path"), str)
-            ))
-            classify = getattr(ctx.pc, "classify_dependency_pr", None)
-            ctx.dep = classify(info) if callable(classify) else None
-            ctx.need_ui = ctx.ui and not getattr(getattr(ctx, "a", None), "vision_ok", False)
+            if not _read_change_kind(ctx):
+                return "unknown"
             path_fields = {"vp", "fixed_in", "summary_vp", "ui_vp", "uvp", "gp"}
+            # not "ui": it was read just above, and a save from before #1255 can say "no screens" wrongly
             allowed_fields = {
-                "verdict", "src", "extra", "class_note", "last_fix", "carried", "covered", "need_ui", "ui",
+                "verdict", "src", "extra", "class_note", "last_fix", "carried", "covered",
                 "approved", "from_gate",
                 "audited", "uv", "uhead", "ui_tag", "prev_key", "red_bad", "carry_old", "reviewer", "shot_head",
                 "how", *path_fields,
