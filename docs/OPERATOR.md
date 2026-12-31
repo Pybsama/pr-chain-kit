@@ -530,7 +530,7 @@ is missing from this page or the README.
 | `[agent]` | `env` | `{}` | extra variables every stage agent gets |
 | | `env_deny_prefixes` | `[]` | additional prefixes excluded from inherited child environments |
 | | `env_allowlist` | unset | a list of names; when set, an agent sees only these names plus `env`; token-like values are dropped. Other types cause a configuration error |
-| | `home` | `""` | `"per-stage"` = a fresh HOME per stage agent, removed after; empty = the parent's |
+| | `home` | `""` | `"per-stage"` = a fresh HOME under `work/stage-home` per stage agent, removed after; `work/stage-home` must not be a symlink; empty = the parent's |
 | | `require_sandbox` | `true` | must be a boolean; only `false` opts out and relies on the post-run clean-worktree check |
 | | `recover_runs` | `false` | `true` records each local stage agent's process identity, so a chain run that crashes reattaches to a still-running agent or reuses its finished result instead of starting it again |
 | | `sandbox_profiles` | `{}` | named sandbox settings for stage agents; each can set `writable`, `network`, `env_allowlist`, `home`, `permission_mode`, `backend`, and optional `egress_allowlist` of exact public host names matched to the TLS server name (container runner only; command stages only; RUNNERS.md has the shared-CDN limit) |
