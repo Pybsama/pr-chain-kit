@@ -90,6 +90,16 @@ class CommentKeepsTheApproval(unittest.TestCase):
                 self.assertEqual(route, "unknown")
                 self.assertIn("files", ctx.why)
 
+    def test_a_run_that_waited_for_a_model_lands_nothing_without_the_file_list(self):
+        for name, change, route in (("read", SCREEN, "model_limit_resume_review"), ("unreadable", {}, "unknown")):
+            with self.subTest(name):
+                pc.state_path(PR).write_text(json.dumps({**ASKED, "status": "MODEL-LIMIT"}))
+                ctx = self.context(change)
+                ctx.shared.restored_state = {"node": "review", "head": HEAD, "stage_context": {"ui": False}}
+                self.assertEqual(shared_steps.shared_resume_dispatch(ctx, {}), route)
+                if route != "unknown":  # a save that wrongly says "no screens" does not take the question away
+                    self.assertEqual(chain_steps.mark_ready(ctx, {}), "human_gate")
+
 
 if __name__ == "__main__":
     unittest.main()
