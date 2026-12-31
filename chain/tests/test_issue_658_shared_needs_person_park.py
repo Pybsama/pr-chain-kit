@@ -166,6 +166,48 @@ class NeedsPersonParkTest(unittest.TestCase):
                 "a fresh host must not select a PR held by the shared NEEDS-PERSON claim",
             )
 
+    def test_fresh_host_keeps_legacy_person_park_until_a_newer_label_removal(self):
+        with tempfile.TemporaryDirectory(prefix="issue-658-legacy-") as raw:
+            state_path = Path(raw) / "prs" / str(NUMBER) / "STATE.json"
+            authority = FakeAuthority(shared_authority.ClaimLifecycle.WAITING)
+            authority.snapshot.record.wake_condition = "status:NEEDS-PERSON"
+            authority.snapshot.record.park_reason = "approval withdrawn"
+            authority.snapshot.record.wake_updated_at_utc_ms = None
+            authority.store = SimpleNamespace(commit_time_utc_ms=lambda _oid: 1_900_000_000_000)
+            row = {
+                "number": NUMBER,
+                "state": "OPEN",
+                "author": {"login": "worker"},
+                "baseRefName": "main",
+                "isCrossRepository": False,
+                "headRefName": "feature",
+                "headRefOid": "head-1",
+                "labels": [],
+            }
+            pc_module = SimpleNamespace(
+                REPO="sample/example",
+                CFG=SimpleNamespace(branch="main"),
+                DRY=False,
+                NEEDS_PERSON_LABEL=LABEL,
+                is_our_author=lambda _author: True,
+                exclusion=lambda *_args: None,
+                batch_pr_reason=lambda *_args: None,
+                state_path=lambda _number: state_path,
+                pr_info=lambda _number, fresh=False: dict(row),
+                label_events=lambda _number: [("unlabeled", 1_899_999_999)],
+                log=lambda *_args: None,
+            )
+            ctx = SimpleNamespace(
+                pc=pc_module,
+                external_entry="auto",
+                external_context={},
+                shared=SimpleNamespace(enabled=True, authority=authority),
+            )
+
+            self.assertFalse(shared_steps._pr_is_candidate(ctx, row), "an old removal must not release the park")
+            pc_module.label_events = lambda _number: [("unlabeled", 1_900_000_002)]
+            self.assertTrue(shared_steps._pr_is_candidate(ctx, row), "a newer removal releases the park")
+
 
 if __name__ == "__main__":
     raise SystemExit(unittest.main(verbosity=2))
