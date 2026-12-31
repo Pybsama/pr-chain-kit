@@ -1659,7 +1659,7 @@ def _person_park(ctx, number, snapshot):
             return str(_record_value(snapshot, "park_reason") or ""), float("inf")
         if type(wake_ms) is not int or wake_ms < 1:
             return str(_record_value(snapshot, "park_reason") or ""), float("inf")
-        # Keep the commit timestamp as the boundary; _park_released requires a strictly later timeline event.
+        # Keep the commit timestamp as the boundary; the issue timeline reports whole seconds.
     return str(_record_value(snapshot, "park_reason") or ""), wake_ms / 1000
 
 
@@ -1716,7 +1716,14 @@ def _park_released(ctx, number, snapshot):
         events = ctx.pc.label_events(number)
     except Exception as exc:  # noqa: BLE001 -- the ledger, GitHub or the timeline unreadable: not a release
         return _passed_over(ctx, number, "release by a person", exc)
-    return bool(events) and events[-1][0] == "unlabeled" and events[-1][1] > parked
+    return bool(events) and events[-1][0] == "unlabeled" and (
+        events[-1][1] > parked
+        or (
+            parked != float("inf")
+            and parked % 1 > 0
+            and events[-1][1] == int(parked)
+        )
+    )
 
 
 def _checks_finished_here(ctx, pr):
