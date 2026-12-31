@@ -117,5 +117,7 @@ def board_snapshot(work: Path, now: float | None = None, open_prs: set[int] | No
 def refresh_due(work: Path, now: float, last_attempt: float, in_flight: bool) -> bool:
     if in_flight:
         return False
-    last = max(snapshot_mtime(work), last_attempt)
+    last = last_attempt
+    if snapshot(work, now)["age_seconds"] is not None:
+        last = max(snapshot_mtime(work), last)
     return now - last >= REFRESH_INTERVAL_SECONDS
