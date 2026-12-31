@@ -151,6 +151,101 @@ class DoctorFreshness(unittest.TestCase):
             active = {row.get("pr") for row in state["problems"] if row.get("kind") == "needs-you"}
             self.assertNotIn(42, active)
             self.assertIn(43, active)
+            self.assertEqual(state["problems_open_prs_status"], "current")
+
+    def test_unknown_open_pr_states_preserve_recent_needs_you_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            report = work / "doctor.json"
+            report.write_text(json.dumps({"ts": "recent", "rows": [
+                {"pr": 42, "kind": "needs-you", "what": "AWAIT-HUMAN", "action": "none"},
+            ]}))
+            fresh = time.time() - 60
+            os.utime(report, (fresh, fresh))
+            now = time.time()
+            cases = [
+                ("unavailable", {"rows": [], "at": 0, "busy": False, "valid": False, "failed": False}),
+                ("refreshing", {"rows": [], "at": now, "busy": True, "valid": False, "failed": False}),
+                ("stale", {"rows": [{"pr": 42}], "at": now - 181, "busy": False, "valid": True, "failed": False}),
+                ("failed", {"rows": [{"pr": 42}], "at": now, "busy": False, "valid": False, "failed": True}),
+            ]
+
+            for status, cache in cases:
+                with self.subTest(status=status):
+                    with (
+                        patch.object(board, "WORK", work),
+                        patch.object(board, "refresh_pick"),
+                        patch.object(board, "pick_cache", cache),
+                        patch.object(board, "_procs", return_value=[]),
+                        patch.object(board, "log_lines", return_value=[]),
+                        patch.object(board, "ledger_rows", return_value=[]),
+                        patch.object(board, "model_limit_rows", return_value=[]),
+                        patch.object(board, "read_threads", return_value={}),
+                        patch.object(board, "spend", return_value={
+                            "today": 0, "today_usd": 0, "today_runs": 0, "today_missing": 0,
+                            "by_end": {}, "by_end_usd": {},
+                        }),
+                        patch.object(board.shared_activity, "live_runs", return_value=[]),
+                        patch.object(board.procs, "proc_cwds", return_value={}),
+                        patch.object(board.github, "paused_until", return_value=None),
+                    ):
+                        state = board.state()
+
+                active = {row.get("pr") for row in state["problems"] if row.get("kind") == "needs-you"}
+                self.assertEqual(active, {42})
+                self.assertEqual(state["problems_open_prs_status"], status)
+                self.assertTrue(any(row.get("kind") == "diagnostics-unverified" for row in state["problems"]))
+
+    def test_picker_refresh_records_failure_and_recovers_on_success(self):
+        class ImmediateThread:
+            def __init__(self, target, daemon=None):
+                self.target = target
+
+            def start(self):
+                self.target()
+
+        cache = {"rows": [{"pr": 99}], "at": 0, "busy": False, "valid": True, "failed": False}
+        with (
+            patch.object(board, "pick_cache", cache),
+            patch.object(board.threading, "Thread", ImmediateThread),
+            patch.object(board.subprocess, "run", return_value=SimpleNamespace(returncode=1, stdout="")),
+        ):
+            board.refresh_pick()
+
+        self.assertFalse(cache["valid"])
+        self.assertTrue(cache["failed"])
+        self.assertFalse(cache["busy"])
+        self.assertEqual(cache["rows"], [{"pr": 99}])
+
+        cache.update(at=0, busy=False)
+        with (
+            patch.object(board, "pick_cache", cache),
+            patch.object(board.threading, "Thread", ImmediateThread),
+            patch.object(board.subprocess, "run", return_value=SimpleNamespace(
+                returncode=0, stdout="42 12 CLEAN UI owner current\n"
+            )),
+        ):
+            board.refresh_pick()
+
+        self.assertTrue(cache["valid"])
+        self.assertFalse(cache["failed"])
+        self.assertFalse(cache["busy"])
+        self.assertEqual([row["pr"] for row in cache["rows"]], [42])
+
+    def test_confirmed_empty_open_pr_list_removes_recent_needs_you_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            report = work / "doctor.json"
+            report.write_text(json.dumps({"ts": "recent", "rows": [
+                {"pr": 42, "kind": "needs-you", "what": "AWAIT-HUMAN", "action": "none"},
+            ]}))
+            fresh = time.time() - 60
+            os.utime(report, (fresh, fresh))
+
+            snapshot = doctor_report.board_snapshot(work, open_prs=set())
+
+            self.assertEqual(snapshot["open_prs_status"], "current")
+            self.assertNotIn("needs-you", [row["kind"] for row in snapshot["rows"]])
 
     def test_board_state_exposes_diagnostic_metadata(self):
         with (

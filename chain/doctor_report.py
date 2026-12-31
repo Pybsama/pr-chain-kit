@@ -74,11 +74,22 @@ def age_label(seconds: int | None) -> str:
     return f"{seconds // 86400}d"
 
 
-def board_snapshot(work: Path, now: float | None = None, open_prs: set[int] | None = None) -> dict:
+def board_snapshot(
+    work: Path,
+    now: float | None = None,
+    open_prs: set[int] | None = None,
+    open_prs_status: str = "unknown",
+) -> dict:
+    """Reconcile waiting-for-person rows only against a current open-PR snapshot."""
     result = snapshot(work, now)
-    current_open_prs = open_prs or set()
-    result["rows"] = [row for row in result["rows"]
-                      if row.get("kind") != "needs-you" or row.get("pr") in current_open_prs]
+    if open_prs is not None:
+        result["rows"] = [row for row in result["rows"]
+                          if row.get("kind") != "needs-you" or row.get("pr") in open_prs]
+        result["open_prs_status"] = "current"
+    else:
+        if open_prs_status not in {"failed", "refreshing", "stale", "unavailable"}:
+            open_prs_status = "unknown"
+        result["open_prs_status"] = open_prs_status
     refresh = dict(result["refresh"])
     dead_running = False
     if refresh.get("status") == "running":
@@ -111,6 +122,23 @@ def board_snapshot(work: Path, now: float | None = None, open_prs: set[int] | No
         action = f"last refresh failed; {retry} (exit {code})" if code is not None else f"last refresh failed; {retry}"
         result["rows"].append({"kind": "diagnostics-refresh-failed",
                                 "what": f"Last diagnostic refresh failed; snapshot is {age} old", "action": action})
+    if (open_prs is None and not result["stale"]
+            and any(row.get("kind") == "needs-you" for row in result["rows"])):
+        what = {
+            "failed": "Open PR list refresh failed; waiting-for-person findings are unverified",
+            "refreshing": "Open PR list is refreshing; waiting-for-person findings are unverified",
+            "stale": "Open PR list is stale; waiting-for-person findings are unverified",
+            "unavailable": "Open PR list is unavailable; waiting-for-person findings are unverified",
+            "unknown": "Open PR list is unavailable; waiting-for-person findings are unverified",
+        }[result["open_prs_status"]]
+        action = {
+            "failed": "refresh failed",
+            "refreshing": "refresh pending",
+            "stale": "refresh due",
+            "unavailable": "refresh unavailable",
+            "unknown": "refresh status unknown",
+        }[result["open_prs_status"]]
+        result["rows"].append({"kind": "diagnostics-unverified", "what": what, "action": action})
     result["refresh_failed"] = failed
     return result
 

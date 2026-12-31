@@ -325,8 +325,10 @@ pr-chain path                 # where the kit's own files live
 ```
 
 The loop refreshes the board's read-only diagnostic snapshot every five minutes. The Problems section shows its age,
-hides old waiting-for-person findings while the snapshot is stale, and reports when the last refresh failed. Running
-`pr-chain doctor` without `--read-only` keeps its existing state repair, label cleanup, notification, and worktree cleanup behavior.
+hides old waiting-for-person findings while the snapshot is stale, and reports when the last refresh failed. When the
+open-PR list is unavailable, recent waiting-for-person findings remain visible as unverified until a current list arrives.
+Running `pr-chain doctor` without `--read-only` keeps its existing state repair, label cleanup, notification, and
+worktree cleanup behavior.
 
 The Markdown export groups agent runs by model and role, converting non-string model and role values to text.
 
