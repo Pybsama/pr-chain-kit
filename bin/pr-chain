@@ -4251,7 +4251,7 @@ def missing_optional_check_reviews(verdict, attention, issue_text=""):
         if (issue_named or pr_caused) and not base_failure:
             failed_with_finding = (verdict.splitlines()[0:1] == ["FAIL"] and any(
                 re.match(r"\s*-\s+P[012]\b", line)
-                and re.search(rf"(?<![\w./-]){re.escape(name)}(?![\w/-])", line, flags=re.IGNORECASE | re.ASCII)
+                and re.search(rf"(?<![\w./-]){re.escape(name)}(?![\w./-])", line, flags=re.IGNORECASE | re.ASCII)
                 for line in findings))
             if not failed_with_finding:
                 missing.append(item["name"])
