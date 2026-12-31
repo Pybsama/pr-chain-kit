@@ -3778,6 +3778,48 @@ def audit_fail_from_last_message(outdir, pr, head, base):
             return None
         if len(previous.splitlines()) >= 4 and unquote(previous) in quoted:
             return None
+    try:
+        earlier_transcripts = sorted((WORK / "prs" / str(pr)).glob("r*/out.jsonl"))
+    except OSError:
+        return None
+    for transcript_path in earlier_transcripts:
+        if transcript_path.parent == outdir:
+            continue
+        try:
+            transcript = transcript_path.read_text(errors="replace").splitlines()
+        except OSError:
+            return None
+        for row in transcript:
+            try:
+                record = json.loads(row)
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(record, dict) or record.get("type") != "assistant":
+                continue
+            assistant_message = record.get("message")
+            content = assistant_message.get("content") if isinstance(assistant_message, dict) else None
+            if not isinstance(content, list):
+                continue
+            blocks = [item["text"] for item in content
+                      if isinstance(item, dict) and item.get("type") == "text" and isinstance(item.get("text"), str)]
+            previous = "\n".join(blocks).strip()
+            previous_lines = previous.splitlines()
+            if (not previous_lines or previous_lines[0] != "FAIL" or previous_lines[-1] != "VERDICT: FAIL"
+                    or [line for line in previous_lines if line.startswith("head ")] != [f"head {head}"]
+                    or [line for line in previous_lines if line.startswith("base ")] != [f"base {base}"]):
+                continue
+            try:
+                prior_findings = previous_lines.index("Findings:")
+            except ValueError:
+                continue
+            prior_finding_lines = []
+            for line in previous_lines[prior_findings + 1:]:
+                if line.startswith("Follow-up:"):
+                    break
+                prior_finding_lines.append(line)
+            if (any(re.match(r"^- P[0-3] .+:\d+ - .+", line) for line in prior_finding_lines)
+                    and unquote(previous) in quoted):
+                return None
     return message
 
 
