@@ -495,6 +495,14 @@ def main():
                 break
             until = start_pause()
             if until:  # GitHub's block is on: no resume, run or auto start; 60 s naps keep the budget poll and STOP going
+                paused_at = time.time()
+                if doctor_report.refresh_due(WORK, paused_at, doctor_attempt, "doctor-report" in running):
+                    status = doctor_report.refresh_status(WORK)
+                    status.update(status="failed", attempted_at=paused_at, completed_at=paused_at,
+                                  return_code=github.EX_LIMITED, pid=None, process_start=None)
+                    write_json_atomic(WORK / doctor_report.REFRESH_STATUS_NAME, status, indent=1)
+                    doctor_attempt = paused_at
+                    say("doctor report refresh skipped; GitHub is rate limited")
                 nap(min(60, until - time.time()))
                 continue
             doctor_attempt = maybe_start_doctor_report(running, doctor_attempt)
