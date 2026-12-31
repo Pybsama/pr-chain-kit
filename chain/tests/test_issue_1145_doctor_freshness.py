@@ -331,6 +331,32 @@ class DoctorFreshness(unittest.TestCase):
             with patch.object(loop, "chains_out", return_value=0), patch.object(loop, "looking", return_value=[]):
                 self.assertEqual(loop.threads_out(running), (0, 0))
 
+    def test_due_refresh_during_rate_pause_is_visible_as_failed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            stop = work / "STOP"
+            report = work / "doctor.json"
+            report.write_text(json.dumps({"ts": "old", "rows": []}))
+            stale = time.time() - doctor_report.REFRESH_INTERVAL_SECONDS - 1
+            os.utime(report, (stale, stale))
+            with (
+                patch.object(loop, "WORK", work),
+                patch.object(loop, "STOP", stop),
+                patch.object(loop, "UPDATE_ROOT", None),
+                patch.object(loop, "jobs_from_before", return_value={}),
+                patch.object(loop, "poll_budget"),
+                patch.object(loop, "chains_out", return_value=0),
+                patch.object(loop, "start_pause", return_value=time.time() + 600),
+                patch.object(loop, "nap", side_effect=lambda _seconds: stop.touch()),
+                patch.object(loop, "spawn_logged_current") as spawn,
+            ):
+                loop.main()
+
+            snapshot = doctor_report.board_snapshot(work)
+            self.assertTrue(snapshot["refresh_failed"], snapshot)
+            self.assertIn("last refresh failed", snapshot["rows"][0]["action"])
+            spawn.assert_not_called()
+
     def test_read_only_refresh_lock_rejects_a_second_report(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(pc, "WORK", Path(tmp)), pc.doctor_report_lock() as first:
             self.assertTrue(first)
