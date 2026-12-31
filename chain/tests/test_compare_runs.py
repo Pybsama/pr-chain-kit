@@ -38,6 +38,8 @@ for codex_template in (
         assert "Codex" in str(exc) and "spend limit" in str(exc)
 assert compare_runs._result('{"type":"turn.completed","usage":{"input_tokens":8,"output_tokens":4}}') == {
     "cost": None, "tokens": 12}
+assert compare_runs._result('{"type":"result","usage":{"input_tokens":"bad","output_tokens":4}}') == {
+    "cost": None, "tokens": None}
 for non_object_json in ("[1]", '"result"', "42", "null"):
     assert compare_runs._result(non_object_json) == {"cost": None, "tokens": None}
 for output, expected in (
