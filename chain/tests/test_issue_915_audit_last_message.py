@@ -1,0 +1,117 @@
+"""A complete audit FAIL in the last assistant message is recovered only for the exact head."""
+import importlib.machinery
+import importlib.util
+import json
+import os
+import pathlib
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+import fixture_config
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+HEAD = "a" * 40
+OTHER_HEAD = "c" * 40
+BASE = "b" * 40
+PR = 915
+
+
+def assistant(text):
+    return {"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}
+
+
+def complete_fail(head=HEAD):
+    return (f"FAIL\nhead {head}\nbase {BASE}\nAccepts:\n- audit completed\nCommands:\n- focused audit\n"
+            "Not read: none\nFindings:\n- P1 bin/pr-chain:4232 - audit failure is lost - verdict file is missing - focused audit\n"
+            "Follow-up: none\nVERDICT: FAIL")
+
+
+class AuditLastMessage(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(prefix="issue915-audit-")
+        self.addCleanup(folder.cleanup)
+        self.root = pathlib.Path(folder.name)
+        env = patch.dict(os.environ, {
+            "PR_CHAIN_CONFIG": fixture_config.path(),
+            "KIT_WORK": str(self.root / "work"),
+            "PR_CHAIN_WT_ROOT": str(self.root / "worktrees"),
+        })
+        env.start()
+        self.addCleanup(env.stop)
+        source = ROOT / "bin/pr-chain"
+        loader = importlib.machinery.SourceFileLoader("pc_issue_915", str(source))
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        self.pc = importlib.util.module_from_spec(spec)
+        loader.exec_module(self.pc)
+        pc = self.pc
+        pc.WORK = self.root / "work"
+        pc.WORK.mkdir(parents=True, exist_ok=True)
+        pc.DRY = False
+        pc.DRIFT_TRIES = 1
+        pc.pr_info = lambda _pr: {"state": "OPEN", "isCrossRepository": False, "headRefName": "topic",
+                                  "headRefOid": HEAD, "title": "fixture", "body": "",
+                                  "author": {"login": "owner"}, "files": [], "closingIssuesReferences": []}
+        pc.branch_head = lambda _info: HEAD
+        pc.fetch = lambda _info: BASE
+        pc.needs_main = lambda _head, _main: False
+        pc.contains_main = lambda _head, _main: True
+        pc.make_wt = lambda wt, _head: pathlib.Path(wt).mkdir(parents=True, exist_ok=True)
+        pc.read_only_worktree_changed = lambda _wt, _head: False
+        pc.drop_wt = lambda _wt: None
+        pc.write_readonly_proof = lambda *_args: None
+        pc.public_pr_body = lambda _info: ""
+        pc.issues_text = lambda _info: "No linked issues."
+        pc.write_open_issues = lambda _directory: None
+        pc.ci_evidence = lambda _head, include_attention=False: ("No CI evidence.", [])
+        pc.ledger = lambda **_row: None
+        self.logs = []
+        pc.log = self.logs.append
+
+    def audit(self, messages):
+        def run_agent(_role, _model, _brief, _cwd, outdir, _pr):
+            output = pathlib.Path(outdir) / "out.jsonl"
+            output.write_text("".join(json.dumps(record) + "\n" for record in messages), encoding="utf-8")
+            return {"rc": 0}
+
+        self.pc.run_agent = run_agent
+        audit_args = SimpleNamespace(gate_model="auditor", no_post=True)
+        return self.pc.audit_current(PR, audit_args, "1a1", HEAD)
+
+    def test_complete_fail_in_last_message_is_saved_and_logged(self):
+        text = complete_fail()
+        result, verdict_path, head = self.audit([assistant("I finished checking the files."), assistant(text)])
+        self.assertEqual((result, head), ("FAIL", HEAD))
+        self.assertEqual(verdict_path.read_text(encoding="utf-8").strip(), text)
+        self.assertTrue(any("out.jsonl" in line for line in self.logs), self.logs)
+
+    def test_pass_in_last_message_stays_no_verdict(self):
+        text = complete_fail().replace("FAIL", "PASS", 1).replace("VERDICT: FAIL", "VERDICT: PASS")
+        result, verdict_path, _head = self.audit([assistant(text)])
+        self.assertIsNone(result)
+        self.assertFalse(verdict_path.exists())
+
+    def test_wrong_head_stays_no_verdict(self):
+        result, verdict_path, _head = self.audit([assistant(complete_fail(OTHER_HEAD))])
+        self.assertIsNone(result)
+        self.assertFalse(verdict_path.exists())
+
+    def test_partial_fail_stays_no_verdict(self):
+        text = f"FAIL\nhead {HEAD}\nFindings:\n- P1 bin/pr-chain:1 - incomplete - missing required lines"
+        result, verdict_path, _head = self.audit([assistant(text)])
+        self.assertIsNone(result)
+        self.assertFalse(verdict_path.exists())
+
+    def test_message_that_repeats_an_earlier_review_stays_no_verdict(self):
+        old_review = complete_fail()
+        earlier = self.pc.WORK / "prs" / str(PR) / "r1-review" / "verdict.md"
+        earlier.parent.mkdir(parents=True, exist_ok=True)
+        earlier.write_text(old_review, encoding="utf-8")
+        result, verdict_path, _head = self.audit([assistant("Reviewing the earlier result."), assistant(old_review)])
+        self.assertIsNone(result)
+        self.assertFalse(verdict_path.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
