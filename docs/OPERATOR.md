@@ -258,6 +258,7 @@ after the release PR merges or closes, or after 24 hours without an update. Rele
 When a `fix`, `ui_fix`, `land_fix` or `redesign` agent cannot start, the chain retries it (`machine_failure` to `RECOVERY-RETRY`). A `workflow.json` saved before that route existed still works: the chain adds the route when it loads the file and leaves the file as it is. Startup and `pr-chain-check-config` reject any other target.
 
 When a cached PR list does not show `chain/needs-person`, the picker checks the current label before releasing a parked PR. If that read fails, the PR stays parked until a later check succeeds.
+In shared mode, the park is stored on the shared claim as well, so a host without local PR state keeps the PR parked until a person releases it.
 `pick --all` names the `chain/needs-person` label when it is still holding a parked PR.
 The chain leaves the PR's `chain/needs-person` label under a person's control. After a person removes it and the PR advances, the next stage also removes the stale copy from linked issues.
 
