@@ -3721,9 +3721,12 @@ def audit_fail_from_last_message(outdir, pr, head, base):
         return None
     message = ""
     for row in records:
+        if not row.strip():
+            continue
         try:
             record = json.loads(row)
         except (TypeError, ValueError):
+            message = ""
             continue
         if not isinstance(record, dict) or record.get("type") != "assistant":
             continue
