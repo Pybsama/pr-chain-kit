@@ -3727,6 +3727,7 @@ def audit_fail_from_last_message(outdir, pr, head, base):
             continue
         if not isinstance(record, dict) or record.get("type") != "assistant":
             continue
+        message = ""
         assistant_message = record.get("message")
         content = assistant_message.get("content") if isinstance(assistant_message, dict) else None
         if not isinstance(content, list):
