@@ -320,6 +320,8 @@ pr-chain janitor              # preview cleanup of finished worktrees; --apply r
 pr-chain path                 # where the kit's own files live
 ```
 
+The Markdown export groups agent runs by model and role, converting non-string model values to text.
+
 Comparison command names must not contain `/` or `\`; invalid names are rejected before comparison files or worktrees are created.
 
 `resume` takes every eligible parked PR. `--count N` limits the pass to N of them, lowest number first; interrupted runs come last. `--count 0` skips resume work.
