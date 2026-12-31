@@ -1213,6 +1213,90 @@ TRANSIENT_CAP = 10
 LIMIT_CAP = 50
 
 
+def _needs_person_generation(pr, why):
+    """Park a shared NEEDS-PERSON claim and return its generation when this run can own it."""
+    if type(pr) is not int or pr < 1 or not getattr(config, "SHARED_CONFIG", None):
+        return None
+    owner = current_shared_owner()
+    if owner is not None and getattr(owner, "kind", None) == "pr" and getattr(owner, "number", None) == pr:
+        try:
+            authority = owner.authority
+            generation = owner.generation
+            current = authority.read(owner.resource)
+            if current is None or current.record.generation != generation or current.record.run_id != owner.run_id:
+                return None
+            lifecycle = str(getattr(current.record.lifecycle, "value", current.record.lifecycle)).lower()
+            if lifecycle == "waiting" and current.record.wake_condition == "status:NEEDS-PERSON":
+                return generation
+            if lifecycle not in ("claimed", "working"):
+                return None
+            if owner.supervisor is not None:
+                owner.supervisor.release()
+            owner.stopped = True
+            parked = authority.park(
+                owner.resource,
+                generation,
+                owner.run_id,
+                reason=str(why or "NEEDS-PERSON"),
+                wake_condition="status:NEEDS-PERSON",
+                stage="needs_person",
+                wake_updated_at_utc_ms=int(time.time() * 1000),
+            )
+            owner.snapshot = parked
+            return parked.record.generation
+        except Exception as exc:  # noqa: BLE001 -- leave the engine's finalizer to retry a failed park
+            log(f"#{pr} shared NEEDS-PERSON claim could not be parked: {str(exc)[:160]}")
+            return None
+    batch = SHARED_BATCH_CONTEXT
+    if batch is not None and not batch.get("released"):
+        for number, _resource, snapshot in batch.get("members", ()):
+            if number == pr:
+                return getattr(getattr(snapshot, "record", None), "generation", None)
+    try:
+        from shared_authority import ResourceIdentity, ResourceKind
+        from shared_environments import installation_id
+
+        authority = _shared_batch_authority()
+        resource = ResourceIdentity(REPO, ResourceKind.PR, pr)
+        current = authority.read(resource)
+        if current is None:
+            return None
+        record = current.record
+        generation = getattr(record, "generation", None)
+        lifecycle = str(getattr(getattr(record, "lifecycle", None), "value", getattr(record, "lifecycle", ""))).lower()
+        wake = getattr(record, "wake_condition", None)
+        wake_at = getattr(record, "wake_updated_at_utc_ms", None)
+        if lifecycle not in ("released", "waiting"):
+            return None
+        environment_id = os.environ.get("PR_CHAIN_ENVIRONMENT_ID") or installation_id(WORK)
+        run_id = f"needs-person-{uuid.uuid4()}"
+        acquired = authority.acquire(
+            resource,
+            environment_id,
+            run_id,
+            expected_oid=current.oid,
+            allow_released=lifecycle == "released",
+            wake_condition_satisfied=lifecycle == "waiting",
+            owned_branch_ref=getattr(record, "owned_branch_ref", None),
+        )
+        wake_updated_at_utc_ms = int(time.time() * 1000)
+        if lifecycle == "waiting" and wake == "status:NEEDS-PERSON" and type(wake_at) is int and wake_at > 0:
+            wake_updated_at_utc_ms = max(wake_updated_at_utc_ms, (wake_at // 1000 + 1) * 1000)
+        parked = authority.park(
+            resource,
+            acquired.record.generation,
+            run_id,
+            reason=str(why or "NEEDS-PERSON"),
+            wake_condition="status:NEEDS-PERSON",
+            stage="needs_person",
+            wake_updated_at_utc_ms=wake_updated_at_utc_ms,
+        )
+        return parked.record.generation
+    except Exception as exc:  # noqa: BLE001 -- a shared park failure must be visible and cannot invent a generation
+        log(f"#{pr} shared NEEDS-PERSON claim could not be parked: {str(exc)[:160]}")
+        return None
+
+
 def die(pr, status, why):
     log(f"#{pr} {status}: {why}")
     if not pr:  # no PR to record on (None, or 0 from a bad argument) (a pick or resume that failed before it had one): the ledger keeps the row, no prs/None folder
@@ -1247,13 +1331,19 @@ def die(pr, status, why):
     if not DRY:
         # Publish the cap and its pending label intent in one atomic STATE write.
         extra["chain_label_pending"] = NEEDS_PERSON_LABEL if tried >= RETRY_CAP else ""
+    generation = _needs_person_generation(pr, why) if status == "NEEDS-PERSON" else None
+    if generation:
+        extra["shared_generation"] = generation
     set_state(pr, status=status, why=why, **extra)
     try:  # one visible chain/* label per parked state (flow.json end_states.*.label); every other end state clears it
         want = CHAIN_LABELS.get(status) or (NEEDS_PERSON_LABEL if tried >= RETRY_CAP else None)
         chain_label(pr, want)
     except (Exception, github.Limited) as e:  # noqa: BLE001 - a label must never change how a chain ended
         log(f"#{pr} label failed: {str(e)[:120]}")
-    ledger(pr=pr, stage="end", status=status, why=why)
+    end_row = {"pr": pr, "stage": "end", "status": status, "why": why}
+    if generation:
+        end_row["generation"] = generation
+    ledger(**end_row)
     release(pr)
     if status == "LAND-STOPPED" and not DRY:  # ready+approved+green = the merge bot merges it: a refused merge goes back to draft
         sh("gh", "pr", "ready", str(pr), "-R", REPO, "--undo")  # (#549 merged by itself after its merge was refused, 11-14)
@@ -7790,7 +7880,17 @@ def _shared_batch_finish_claims():
                 continue
             path = state_path(number)
             state = json.loads(path.read_text()) if path.exists() else {}
-            if state.get("status") == "BATCH-READY":
+            if state.get("status") == "NEEDS-PERSON":
+                authority.park(
+                    resource,
+                    latest.record.generation,
+                    run_id,
+                    reason=str(state.get("why") or "NEEDS-PERSON"),
+                    wake_condition="status:NEEDS-PERSON",
+                    stage="needs_person",
+                    wake_updated_at_utc_ms=int(time.time() * 1000),
+                )
+            elif state.get("status") == "BATCH-READY":
                 authority.park(resource, latest.record.generation, run_id,
                                reason="batch pass finished; awaiting the next batch lap",
                                wake_condition="status:BATCH-READY", stage="batch")
