@@ -81,8 +81,9 @@ repositories and revisit its permissions when the workflow changes.
 For setup, create a GitHub App owned by the organization, set the repository permissions above, install it on the
 selected repositories, and configure the host's secret manager to mint and refresh installation tokens. The kit does not
 create the App or manage the cloud secret manager. Run `pr-chain permissions` after configuring the service environment;
-it checks the App installation permissions for the configured `[repo].slug` and returns a nonzero status when grants are
-missing or excessive. For a classic token it checks the required `repo` and `workflow` scopes. Fine-grained token grants
+it checks the App installation permissions for the configured `[repo].slug` and returns a nonzero status for missing or
+excessive grants. An unknown permission level is reported as unverifiable and also returns a nonzero status. For a
+classic token it checks the required `repo` and `workflow` scopes. Fine-grained token grants
 are not exposed by GitHub's user response, so the doctor reports them as unverifiable; use the token's GitHub settings to
 confirm repository selection, expiry, and permissions. The doctor never displays credential values.
 
@@ -113,11 +114,12 @@ budgets, or approve merges, and a cross-repository audit log, are future work.
    after `ci_wait_max_minutes` the reason asks an operator to inspect CI and frees the focus slot for other work.
    Resume keeps checking without launching a fixer merely because time passed.
 2. REVIEW (read-only, clean copy at the exact head). Its brief includes the configured required checks and the CI results and run IDs reported for that head. Writes `verdict.md`; line 1 is `PASS` or `FAIL`.
-3. FAIL → FIX (new agent, red-first, commits locally; its brief includes the same head-pinned CI evidence, then the script checks and pushes). Back to 2. Cap: `--max-rounds` (default 4, `flow.json limits.max_rounds`). Only `-1` disables a limit; other negative values do not remove the cap.
+3. FAIL → FIX (new agent, red-first, commits locally; its brief includes the same head-pinned CI evidence, then the script checks and pushes). Back to 2. Cap: `--max-rounds` (default 4, `flow.json limits.max_rounds`). The CLI rejects values below `-1`; `-1` disables the cap.
    Per-run workflow counts reset when a fresh chain starts after `RESTING` or another retryable park, `RECOVERY-RETRY`, a released `NEEDS-PERSON` park, an older-head gate/CI state, or an unclaimed `BATCH-READY` save. A same-head `WAITING-CI` continuation and recovery from a saved `running` checkpoint keep their counts. The PR-wide agent-run cap continues across runs.
    When the controller encounters a base merge conflict, the coordinated fixer receives a pending merge against
    the pinned base in its private checkout. Existing fake test keys on that base do not block the merge, while new secret-like
    content from fixer changes remains blocked. The controller verifies that the fix includes that base before publishing the branch.
+   Changelog-only conflicts can be resolved automatically when the PR adds entries under `[Unreleased]`; a release heading outside that section requires a hand resolve.
 4. PASS → GATE audit (cap `max_audits`, 2). Audit FAIL goes to a fixer and the loop continues.
 5. UI PRs only (when `[ui] enabled`): a scratch app stack (the `[ui] stack_script`), then a vision review
    by a fresh agent whose brief carries a block about this one PR. Line 1 of `ui-verdict.md` is `PASS`,
@@ -286,6 +288,7 @@ write may have completed without its response reaching this run; the count remai
 resolve the reported requirements before running init again. A relative checkout path is resolved from the
 current working directory and saved as an absolute path.
 If concurrent init runs target the same new folder, one writes it and the other exits with a message that the folder already exists.
+Pass a default branch beginning with dashes using the equals form, such as `pr-chain init --default-branch=--foo`.
 
 ```bash
 pr-chain init                 # configure pr-chain and check setup requirements
@@ -321,6 +324,8 @@ pr-chain path                 # where the kit's own files live
 The loop refreshes the board's read-only diagnostic snapshot every five minutes. The Problems section shows its age,
 hides old waiting-for-person findings while the snapshot is stale, and reports when the last refresh failed. Running
 `pr-chain doctor` without `--read-only` keeps its existing state repair, label cleanup, notification, and worktree cleanup behavior.
+
+The Markdown export groups agent runs by model and role, converting non-string model values to text.
 
 Comparison command names must not contain `/` or `\`; invalid names are rejected before comparison files or worktrees are created.
 
