@@ -112,6 +112,12 @@ class AuditLastMessage(unittest.TestCase):
         self.assertIsNone(result)
         self.assertFalse(verdict_path.exists())
 
+    def test_last_assistant_message_without_text_does_not_reuse_an_earlier_fail(self):
+        tool_call = {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Read"}]}}
+        result, verdict_path, _head = self.audit([assistant(complete_fail()), tool_call])
+        self.assertIsNone(result)
+        self.assertFalse(verdict_path.exists())
+
 
 if __name__ == "__main__":
     unittest.main()
