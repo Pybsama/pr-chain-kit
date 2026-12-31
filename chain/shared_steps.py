@@ -4526,7 +4526,7 @@ def _resume_route(ctx):
             path_fields = {"vp", "fixed_in", "summary_vp", "ui_vp", "uvp", "gp"}
             # not "ui": it was read just above, and a save from before #1255 can say "no screens" wrongly
             allowed_fields = {
-                "verdict", "src", "extra", "class_note", "last_fix", "carried", "covered", "need_ui",
+                "verdict", "src", "extra", "class_note", "last_fix", "carried", "covered",
                 "approved", "from_gate",
                 "audited", "uv", "uhead", "ui_tag", "prev_key", "red_bad", "carry_old", "reviewer", "shot_head",
                 "how", *path_fields,
