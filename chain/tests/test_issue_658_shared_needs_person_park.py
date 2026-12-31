@@ -256,7 +256,7 @@ class NeedsPersonParkTest(unittest.TestCase):
             "a removal before the new park must not release it when the label write fails",
         )
 
-    def test_person_park_releases_for_removal_in_same_timeline_second(self):
+    def test_person_park_keeps_earlier_removal_in_same_timeline_second(self):
         authority = FakeAuthority(shared_authority.ClaimLifecycle.WAITING)
         authority.snapshot.record.wake_condition = "status:NEEDS-PERSON"
         authority.snapshot.record.park_reason = "approval withdrawn"
@@ -273,9 +273,14 @@ class NeedsPersonParkTest(unittest.TestCase):
         }
         ctx = shared_context(pc, authority, row, [("unlabeled", 1_900_000_000)])
 
+        self.assertFalse(
+            shared_steps._pr_is_candidate(ctx, row),
+            "a same-second removal before a millisecond park must not release it",
+        )
+        pc.label_events = lambda _number: [("unlabeled", 1_900_000_001)]
         self.assertTrue(
             shared_steps._pr_is_candidate(ctx, row),
-            "a same-second removal must release a park with a millisecond timestamp",
+            "a removal in the next timeline second releases the park",
         )
 
 
