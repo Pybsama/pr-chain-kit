@@ -3756,7 +3756,7 @@ def audit_fail_from_last_message(outdir, pr, head, base):
     def unquote(text):
         kept = []
         for line in text.splitlines():
-            line = re.sub(r"^\s*(?:>\s*)+", "", line).rstrip()
+            line = re.sub(r"^\s*(?:>\s*)+", "", line).strip()
             if not re.fullmatch(r"```(?:md|markdown)?", line.strip()):
                 kept.append(line)
         return "\n".join(kept).strip()
