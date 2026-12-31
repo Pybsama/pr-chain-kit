@@ -138,6 +138,27 @@ class UnbacktickedRowTest(OptionalCheckReview):
             [name],
         )
 
+    def test_finding_for_longer_check_name_does_not_count_for_red_prefix(self):
+        self.pc.kit.CHECKS = ("required",)
+        self.rollup = [
+            {"__typename": "CheckRun", "name": "required", "status": "COMPLETED", "conclusion": "SUCCESS"},
+            {"__typename": "CheckRun", "name": "build", "status": "COMPLETED", "conclusion": "FAILURE"},
+            {"__typename": "CheckRun", "name": "build failed", "status": "COMPLETED", "conclusion": "SUCCESS"},
+        ]
+        _evidence, attention = self.pc.ci_evidence(HEAD, include_attention=True)
+        decision = "- build — caused by this pull request: this change caused the failure."
+        accepts = "- build - met by bin/pr-chain:1 - proven by this test"
+        text = verdict(decision, accepts=accepts).replace("PASS\n", "FAIL\n", 1).replace(
+            "Findings:\nnone", "Findings:\n- P2 report.py:1 - build failed is a separate green check - probe output"
+        )
+        self.assertEqual(
+            self.pc.missing_optional_check_reviews(text, attention, "The `build` check is in scope."), ["build"]
+        )
+        exact = text.replace("build failed is a separate green check", "the red check `build` is separate")
+        self.assertEqual(
+            self.pc.missing_optional_check_reviews(exact, attention, "The `build` check is in scope."), []
+        )
+
     def test_windows_finding_paths_do_not_count_as_check_name(self):
         name = "lint"
         for path in (r"C:\lint:1", r"C:\repo\lint.py:1", r"C:\repo\lint\module.py:1"):
