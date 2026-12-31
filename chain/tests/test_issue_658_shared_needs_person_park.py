@@ -256,6 +256,28 @@ class NeedsPersonParkTest(unittest.TestCase):
             "a removal before the new park must not release it when the label write fails",
         )
 
+    def test_person_park_releases_for_removal_in_same_timeline_second(self):
+        authority = FakeAuthority(shared_authority.ClaimLifecycle.WAITING)
+        authority.snapshot.record.wake_condition = "status:NEEDS-PERSON"
+        authority.snapshot.record.park_reason = "approval withdrawn"
+        authority.snapshot.record.wake_updated_at_utc_ms = 1_900_000_000_500
+        row = {
+            "number": NUMBER,
+            "state": "OPEN",
+            "author": {"login": "worker"},
+            "baseRefName": pc.CFG.branch,
+            "isCrossRepository": False,
+            "headRefName": "feature",
+            "headRefOid": "head-1",
+            "labels": [],
+        }
+        ctx = shared_context(pc, authority, row, [("unlabeled", 1_900_000_000)])
+
+        self.assertTrue(
+            shared_steps._pr_is_candidate(ctx, row),
+            "a same-second removal must release a park with a millisecond timestamp",
+        )
+
 
 if __name__ == "__main__":
     raise SystemExit(unittest.main(verbosity=2))
