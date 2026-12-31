@@ -44,6 +44,21 @@ class UnbacktickedRowTest(OptionalCheckReview):
         row = f"- {long_name} — unrelated: this is a separate successful check."
         self.assertEqual(self.pc.missing_optional_check_reviews(verdict(row), attention), [OPTIONAL], row)
 
+    def test_ambiguous_longer_check_name_still_disambiguates_red_prefix(self):
+        self.pc.kit.CHECKS = ("required",)
+        self.rollup = [
+            {"__typename": "CheckRun", "name": "required", "status": "COMPLETED", "conclusion": "SUCCESS"},
+            {"__typename": "CheckRun", "name": "build", "status": "COMPLETED", "conclusion": "FAILURE",
+             "databaseId": 401},
+            {"__typename": "CheckRun", "name": "build failed", "status": "COMPLETED", "conclusion": "SUCCESS",
+             "databaseId": 402},
+            {"__typename": "CheckRun", "name": "build failed", "status": "COMPLETED", "conclusion": "FAILURE",
+             "databaseId": 402},
+        ]
+        _evidence, attention = self.pc.ci_evidence(HEAD, include_attention=True)
+        row = "- build failed — unrelated: the longer check is separate."
+        self.assertEqual(self.pc.missing_optional_check_reviews(verdict(row), attention), ["build"], row)
+
     def test_required_longer_check_row_does_not_count_for_red_prefix(self):
         self.pc.kit.CHECKS = ("build failed",)
         self.rollup = [
