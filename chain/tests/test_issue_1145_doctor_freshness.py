@@ -81,13 +81,19 @@ class DoctorFreshness(unittest.TestCase):
                 def prs(**_kwargs):
                     raise RuntimeError("rate limited")
 
-            with (patch.object(pc, "WORK", work), patch.object(pc, "DOCTOR", report),
-                  patch.object(pc, "pr_state_files", return_value=[state_path]), patch.object(pc, "gh_client", return_value=Client()),
-                  patch.object(pc.chain_engine, "workflow_differences", return_value=[]), patch.object(pc, "system_temp_warning", return_value=None),
-                  patch.object(pc, "github_lines", return_value=[]), patch.object(pc, "loop_alive", return_value=True),
-                  patch.object(pc, "build_history", return_value=[])):
-                with self.assertRaisesRegex(SystemExit, "rate limited"):
-                    pc.doctor(report_only=True)
+            with (
+                patch.object(pc, "WORK", work),
+                patch.object(pc, "DOCTOR", report),
+                patch.object(pc, "pr_state_files", return_value=[state_path]),
+                patch.object(pc, "gh_client", return_value=Client()),
+                patch.object(pc.chain_engine, "workflow_differences", return_value=[]),
+                patch.object(pc, "system_temp_warning", return_value=None),
+                patch.object(pc, "github_lines", return_value=[]),
+                patch.object(pc, "loop_alive", return_value=True),
+                patch.object(pc, "build_history", return_value=[]),
+                self.assertRaisesRegex(SystemExit, "rate limited"),
+            ):
+                pc.doctor(report_only=True)
 
             self.assertEqual(json.loads(report.read_text()), previous)
             status = doctor_report.refresh_status(work)
