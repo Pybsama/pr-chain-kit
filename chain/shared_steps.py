@@ -1659,9 +1659,7 @@ def _person_park(ctx, number, snapshot):
             return str(_record_value(snapshot, "park_reason") or ""), float("inf")
         if type(wake_ms) is not int or wake_ms < 1:
             return str(_record_value(snapshot, "park_reason") or ""), float("inf")
-        # Git commit timestamps have one-second precision. Require a later timeline event to avoid releasing on
-        # a label removal that happened earlier in the same timestamp second.
-        wake_ms += 1000
+        # Keep the commit timestamp as the boundary; _park_released requires a strictly later timeline event.
     return str(_record_value(snapshot, "park_reason") or ""), wake_ms / 1000
 
 
