@@ -4128,6 +4128,8 @@ def ci_evidence(head, *, include_attention=False):
                           if (candidate.get("name") or candidate.get("context")) == raw_name
                           and str(candidate.get("status") or candidate.get("state") or "").upper() in active_states), None)
             if check is None:
+                # Keep ambiguous names available for exact-row disambiguation.
+                attention.append({"name": name, "state": "other", "check": None, "result": "PENDING"})
                 continue
         status = str(check.get("status") or check.get("state") or "UNKNOWN").upper()
         result = str(check.get("conclusion") or check.get("state") or "PENDING").upper()
