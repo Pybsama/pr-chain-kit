@@ -369,7 +369,7 @@ class DoctorFreshness(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
             report = work / "doctor.json"
-            report.write_text("{}")
+            report.write_text(json.dumps({"rows": []}))
             now = time.time()
             fresh = now - 60
             os.utime(report, (fresh, fresh))
@@ -380,6 +380,16 @@ class DoctorFreshness(unittest.TestCase):
             stale = now - doctor_report.REFRESH_INTERVAL_SECONDS - 1
             os.utime(report, (stale, stale))
             self.assertTrue(doctor_report.refresh_due(work, now, now - 400, False))
+
+    def test_recent_invalid_snapshot_is_refreshed_immediately(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work / "doctor.json").write_text(json.dumps({"ts": "old schema"}))
+            now = time.time()
+
+            self.assertTrue(doctor_report.snapshot(work, now)["stale"])
+            self.assertTrue(doctor_report.refresh_due(work, now, 0, False))
+            self.assertFalse(doctor_report.refresh_due(work, now, now - 10, False))
 
 
 if __name__ == "__main__":
