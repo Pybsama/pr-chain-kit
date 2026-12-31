@@ -248,6 +248,23 @@ class DoctorFreshness(unittest.TestCase):
             self.assertIn("retry interval active", snapshot["rows"][0]["action"])
             self.assertFalse(doctor_report.refresh_due(work, now, doctor_report.last_attempt(work), False))
 
+    def test_slow_failed_refresh_uses_completion_time_as_last_attempt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            now = time.time()
+            report = work / "doctor.json"
+            report.write_text(json.dumps({"ts": "stale", "rows": []}))
+            os.utime(report, (now - 301, now - 301))
+            completed = now - 1
+            (work / doctor_report.REFRESH_STATUS_NAME).write_text(json.dumps({
+                "attempted_at": now - 360, "completed_at": completed, "return_code": 1, "status": "failed",
+            }))
+
+            last_attempt = doctor_report.last_attempt(work)
+
+            self.assertEqual(last_attempt, completed)
+            self.assertFalse(doctor_report.refresh_due(work, now, last_attempt, False))
+
     def test_dead_running_refresh_after_restart_is_failed_and_waits(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
