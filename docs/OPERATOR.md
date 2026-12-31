@@ -286,6 +286,7 @@ write may have completed without its response reaching this run; the count remai
 resolve the reported requirements before running init again. A relative checkout path is resolved from the
 current working directory and saved as an absolute path.
 If concurrent init runs target the same new folder, one writes it and the other exits with a message that the folder already exists.
+Pass a default branch beginning with dashes using the equals form, such as `pr-chain init --default-branch=--foo`.
 
 ```bash
 pr-chain init                 # configure pr-chain and check setup requirements
