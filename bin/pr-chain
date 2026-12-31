@@ -4367,6 +4367,13 @@ def review(pr, rnd, kind, model, post, old=None, extra="", fix_too=False):
             res = run_agent(role, model, brief, wt if wt.exists() else d, d, pr)
             final_verdict = vp.read_text(errors="replace") if vp.exists() else ""
             missing = missing_optional_check_reviews(final_verdict, attention, issue_text)
+            if not vp.exists() and kind == "gate":
+                recovered = audit_fail_from_last_message(d, pr, head, main)
+                if recovered is not None and not missing_optional_check_reviews(recovered, attention, issue_text):
+                    vp.write_text(recovered + "\n", encoding="utf-8")
+                    log(f"#{pr} gate verdict recovered from final assistant message in out.jsonl")
+                    final_verdict = recovered
+                    missing = []
             if missing:
                 vp.write_text("NO-VERDICT\nThe required non-required check assessment remained incomplete after one retry.\n")
     readonly_violation = read_only and not DRY and read_only_worktree_changed(wt, head)
