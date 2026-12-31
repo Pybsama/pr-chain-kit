@@ -95,6 +95,20 @@ class UnbacktickedRowTest(OptionalCheckReview):
         self.assertEqual(self.missing(row, issue=f"The `{OPTIONAL}` check is green.",
                                       accepts=f"- {OPTIONAL} - NOT MET"), [])
 
+    def test_finding_file_path_does_not_count_as_check_name(self):
+        name = "lint"
+        text = verdict(
+            f"- `{name}` — caused by this pull request: this code does not match the check itself.",
+            accepts=f"- `{name}` - met by bin/pr-chain:1 - proven by probe",
+        ).replace("PASS\n", "FAIL\n", 1).replace(
+            "Findings:\nnone", "Findings:\n- P2 lint.py:1 - unrelated file finding - separate trigger"
+        )
+        attention = [{"name": name, "state": "red"}]
+        self.assertEqual(
+            self.pc.missing_optional_check_reviews(text, attention, f"The `{name}` check is named by the issue."),
+            [name],
+        )
+
     def test_rejected_verdict_is_kept(self):
         first = verdict("none")
         output = StringIO()
