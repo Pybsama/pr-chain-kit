@@ -1716,14 +1716,7 @@ def _park_released(ctx, number, snapshot):
         events = ctx.pc.label_events(number)
     except Exception as exc:  # noqa: BLE001 -- the ledger, GitHub or the timeline unreadable: not a release
         return _passed_over(ctx, number, "release by a person", exc)
-    return bool(events) and events[-1][0] == "unlabeled" and (
-        events[-1][1] > parked
-        or (
-            parked != float("inf")
-            and parked % 1 > 0
-            and events[-1][1] == int(parked)
-        )
-    )
+    return bool(events) and events[-1][0] == "unlabeled" and events[-1][1] > parked
 
 
 def _checks_finished_here(ctx, pr):
