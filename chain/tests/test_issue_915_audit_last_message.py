@@ -86,6 +86,17 @@ class AuditLastMessage(unittest.TestCase):
         self.assertEqual(verdict_path.read_text(encoding="utf-8").strip(), text)
         self.assertTrue(any("out.jsonl" in line for line in self.logs), self.logs)
 
+    def test_complete_fail_in_last_message_survives_optional_check_retry(self):
+        self.pc.ci_evidence = lambda *_args, **_kwargs: (
+            "red", [{"name": "optional-check", "state": "red"}])
+        text = complete_fail().replace(
+            "Commands:",
+            "Optional check decisions:\n- `optional-check` — unrelated: it did not run on this change.\nCommands:",
+        )
+        result, verdict_path, head = self.audit([assistant(text)])
+        self.assertEqual((result, head), ("FAIL", HEAD))
+        self.assertEqual(verdict_path.read_text(encoding="utf-8").strip(), text)
+
     def test_pass_in_last_message_stays_no_verdict(self):
         text = complete_fail().replace("FAIL", "PASS", 1).replace("VERDICT: FAIL", "VERDICT: PASS")
         result, verdict_path, _head = self.audit([assistant(text)])
