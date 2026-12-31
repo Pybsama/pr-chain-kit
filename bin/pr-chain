@@ -1266,8 +1266,6 @@ def _needs_person_generation(pr, why):
         lifecycle = str(getattr(getattr(record, "lifecycle", None), "value", getattr(record, "lifecycle", ""))).lower()
         wake = getattr(record, "wake_condition", None)
         wake_at = getattr(record, "wake_updated_at_utc_ms", None)
-        if lifecycle == "waiting" and wake == "status:NEEDS-PERSON" and type(wake_at) is int and wake_at > 0:
-            return generation
         if lifecycle not in ("released", "waiting"):
             return None
         environment_id = os.environ.get("PR_CHAIN_ENVIRONMENT_ID") or installation_id(WORK)
@@ -1281,6 +1279,9 @@ def _needs_person_generation(pr, why):
             wake_condition_satisfied=lifecycle == "waiting",
             owned_branch_ref=getattr(record, "owned_branch_ref", None),
         )
+        wake_updated_at_utc_ms = int(time.time() * 1000)
+        if lifecycle == "waiting" and wake == "status:NEEDS-PERSON" and type(wake_at) is int and wake_at > 0:
+            wake_updated_at_utc_ms = max(wake_updated_at_utc_ms, (wake_at // 1000 + 1) * 1000)
         parked = authority.park(
             resource,
             acquired.record.generation,
@@ -1288,7 +1289,7 @@ def _needs_person_generation(pr, why):
             reason=str(why or "NEEDS-PERSON"),
             wake_condition="status:NEEDS-PERSON",
             stage="needs_person",
-            wake_updated_at_utc_ms=int(time.time() * 1000),
+            wake_updated_at_utc_ms=wake_updated_at_utc_ms,
         )
         return parked.record.generation
     except Exception as exc:  # noqa: BLE001 -- a shared park failure must be visible and cannot invent a generation
