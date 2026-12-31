@@ -177,6 +177,66 @@ class WithdrawnHumanGateResumeTest(unittest.TestCase):
         )
         self.assertEqual(self.signal.call_count, 2)
 
+    def test_approval_added_again_after_gate_parked_lands_on_next_pass(self):
+        selected = {
+            "kind": "pr",
+            "number": PR,
+            "requested": False,
+            "pr": {"number": PR, "state": "OPEN", "headRefOid": HEAD},
+        }
+        snapshot = SimpleNamespace(
+            oid="parked-claim",
+            record=SimpleNamespace(
+                resource=self.owner.resource,
+                lifecycle=ClaimLifecycle.WAITING,
+                wake_condition="status:AWAIT-HUMAN",
+                pending_effect=None,
+            ),
+        )
+        with (
+            patch.object(shared_steps, "_read_remote_checkpoint", return_value=None),
+            patch.object(shared_steps, "_machine_park_wakes", return_value=None),
+            patch.object(shared_steps, "claim_status_mismatch", return_value=None),
+        ):
+            self.assertEqual(shared_steps._wake_satisfied(self.ctx, selected, snapshot), (True, True))
+
+        flow_path = ROOT / "docs/specs/github-coordination/proposed/workflow.json"
+        flow = json.loads(flow_path.read_text(encoding="utf-8"))
+        activity = SimpleNamespace(update=Mock(), clear=Mock())
+        with (
+            patch.object(chain_engine.shared_steps, "before_node", return_value=True),
+            patch.object(chain_engine.shared_activity, "looking"),
+            patch.object(shared_steps, "_visibility"),
+            patch.object(
+                shared_steps,
+                "_final_parked_checkpoint",
+                return_value=SimpleNamespace(status="confirmed", checkpoint_oid="checkpoint-oid"),
+            ),
+            patch.object(shared_steps, "_deactivate"),
+            patch.object(shared_steps, "_note_place"),
+        ):
+            first_pass = chain_engine._run_nodes(
+                self.ctx,
+                self.ctx.a,
+                "shared_resume_dispatch",
+                flow["nodes"],
+                flow["end_states"],
+                activity,
+            )
+
+        self.assertEqual(first_pass, "AWAIT-HUMAN")
+        self.authority.park.assert_called_once()
+        self.signal = Mock(side_effect=[("approved", GATE_AT), ("approved", GATE_AT)])
+        self.pc.human_signal = self.signal
+        with (
+            patch.object(shared_steps, "_read_remote_checkpoint", return_value=None),
+            patch.object(shared_steps, "_machine_park_wakes", return_value=None),
+            patch.object(shared_steps, "claim_status_mismatch", return_value=None),
+        ):
+            self.assertEqual(shared_steps._wake_satisfied(self.ctx, selected, snapshot), (True, True))
+        self.assertEqual(shared_steps.shared_resume_dispatch(self.ctx, {}), "resume_land_try")
+        self.assertEqual(self.ctx.approved["gate_head"], HEAD)
+
 
 if __name__ == "__main__":
     raise SystemExit(unittest.main())
