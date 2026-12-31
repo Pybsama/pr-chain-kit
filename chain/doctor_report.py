@@ -36,14 +36,15 @@ def refresh_status(work: Path) -> dict:
 
 def last_attempt(work: Path) -> float:
     status = refresh_status(work)
+    latest = 0.0
     for value in (status.get("attempted_at"), status.get("completed_at")):
         try:
             stamp = float(value or 0)
         except (TypeError, ValueError):
             continue
-        if math.isfinite(stamp) and stamp > 0:
-            return stamp
-    return 0.0
+        if math.isfinite(stamp) and stamp > latest:
+            latest = stamp
+    return latest
 
 
 def snapshot(work: Path, now: float | None = None) -> dict:
