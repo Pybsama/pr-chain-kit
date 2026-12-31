@@ -95,9 +95,12 @@ class CommentKeepsTheApproval(unittest.TestCase):
             with self.subTest(name):
                 pc.state_path(PR).write_text(json.dumps({**ASKED, "status": "MODEL-LIMIT"}))
                 ctx = self.context(change)
-                ctx.shared.restored_state = {"node": "review", "head": HEAD, "stage_context": {"ui": False}}
+                ctx.shared.restored_state = {
+                    "node": "review", "head": HEAD, "stage_context": {"ui": False, "need_ui": False},
+                }
                 self.assertEqual(shared_steps.shared_resume_dispatch(ctx, {}), route)
                 if route != "unknown":  # a save that wrongly says "no screens" does not take the question away
+                    self.assertEqual(chain_steps.ui_needed(ctx, {}), "yes")
                     self.assertEqual(chain_steps.mark_ready(ctx, {}), "human_gate")
 
 
