@@ -109,6 +109,24 @@ class UnbacktickedRowTest(OptionalCheckReview):
             [name],
         )
 
+    def test_windows_finding_paths_do_not_count_as_check_name(self):
+        name = "lint"
+        for path in (r"C:\lint:1", r"C:\repo\lint.py:1", r"C:\repo\lint\module.py:1"):
+            with self.subTest(path=path):
+                text = verdict(
+                    f"- `{name}` — caused by this pull request: this code does not match the check itself.",
+                    accepts=f"- `{name}` - met by bin/pr-chain:1 - proven by probe",
+                ).replace("PASS\n", "FAIL\n", 1).replace(
+                    "Findings:\nnone", f"Findings:\n- P2 {path} - unrelated file finding - separate trigger"
+                )
+                attention = [{"name": name, "state": "red"}]
+                self.assertEqual(
+                    self.pc.missing_optional_check_reviews(
+                        text, attention, f"The `{name}` check is named by the issue."
+                    ),
+                    [name],
+                )
+
     def test_rejected_verdict_is_kept(self):
         first = verdict("none")
         output = StringIO()
