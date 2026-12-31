@@ -7032,7 +7032,12 @@ def _doctor(report_only=False):
     """Catch what one chain run cannot see (PLAN-review-fix.md section 4). Fixes stale state and stray approval labels
     itself; pages the operator once ([notify] command) only when the loop is down (restarting it is their call). Writes doctor.json for the board.
     report_only keeps the snapshot current without applying repairs, notifications, label changes, or cleanup."""
-    old = json.loads(DOCTOR.read_text()) if DOCTOR.exists() else {}
+    try:
+        old = json.loads(DOCTOR.read_text()) if DOCTOR.exists() else {}
+    except (OSError, ValueError):
+        old = {}
+    if not isinstance(old, dict):
+        old = {}
     rows = []
     temp_warning = system_temp_warning()
     if temp_warning:
