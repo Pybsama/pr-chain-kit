@@ -79,6 +79,26 @@ class UnbacktickedRowTest(OptionalCheckReview):
         row = "- other-check — unrelated: the `screenshot-proof` job is outside this change."
         self.assertEqual(self.missing(row), [OPTIONAL], row)
 
+    def test_issue_name_match_is_case_sensitive(self):
+        attention = [{"name": "build", "state": "red"}, {"name": "BUILD", "state": "other"}]
+        row = "- build — unrelated: this is a separate check."
+        text = verdict(row)
+        self.assertEqual(
+            self.pc.missing_optional_check_reviews(text, attention, "The BUILD check is unrelated."), [], row
+        )
+
+    def test_finding_for_case_distinct_check_does_not_count(self):
+        attention = [{"name": "build", "state": "red"}, {"name": "BUILD", "state": "other"}]
+        text = verdict(
+            "- build — caused by this pull request: this change caused the failure.",
+            accepts="- build - met by x.py:1 - proven by this test",
+        ).replace("PASS\n", "FAIL\n", 1).replace(
+            "Findings:\nnone", "Findings:\n- P2 module.py:1 - the BUILD check is unrelated"
+        )
+        self.assertEqual(
+            self.pc.missing_optional_check_reviews(text, attention, "The `build` check is in scope."), ["build"]
+        )
+
     def test_unicode_case_insensitive_match_does_not_merge_distinct_names(self):
         self.rollup = [
             {"__typename": "CheckRun", "name": "ci/tests", "status": "COMPLETED", "conclusion": "SUCCESS"},
