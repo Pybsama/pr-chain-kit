@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 import fixture_config
 
@@ -51,6 +52,13 @@ class FakeAuthority:
         self.snapshot.record.park_reason = reason
         self.snapshot.record.wake_condition = wake_condition
         self.snapshot.record.wake_updated_at_utc_ms = wake_updated_at_utc_ms
+        return self.snapshot
+
+    def acquire(self, _resource, _environment_id, run_id, **_kwargs):
+        self.snapshot.record.generation = "generation-2"
+        self.snapshot.record.run_id = run_id
+        self.snapshot.record.lifecycle = shared_authority.ClaimLifecycle.CLAIMED
+        self.snapshot.record.wake_condition = None
         return self.snapshot
 
 
@@ -212,6 +220,41 @@ class NeedsPersonParkTest(unittest.TestCase):
             )
             pc_module.label_events = lambda _number: [("unlabeled", 1_900_000_002)]
             self.assertTrue(shared_steps._pr_is_candidate(ctx, row), "a newer removal releases the park")
+
+    def test_no_owner_reparks_waiting_claim_after_an_old_label_removal(self):
+        authority = FakeAuthority(shared_authority.ClaimLifecycle.WAITING)
+        authority.snapshot.record.wake_condition = "status:NEEDS-PERSON"
+        authority.snapshot.record.park_reason = "approval withdrawn"
+        authority.snapshot.record.wake_updated_at_utc_ms = 1_900_000_000_000
+        row = {
+            "number": NUMBER,
+            "state": "OPEN",
+            "author": {"login": "worker"},
+            "baseRefName": pc.CFG.branch,
+            "isCrossRepository": False,
+            "headRefName": "feature",
+            "headRefOid": "head-1",
+            "labels": [],
+        }
+        events = [("unlabeled", 1_900_000_001)]
+        ctx = shared_context(pc, authority, row, events)
+        pc.SHARED_BATCH_CONTEXT = None
+
+        with (
+            mock.patch.object(pc.config, "SHARED_CONFIG", {"workflow": {}}),
+            mock.patch.object(pc, "_shared_batch_authority", return_value=authority),
+            mock.patch.object(pc.time, "time", return_value=1_900_000_010.5),
+            mock.patch.object(pc, "chain_label", side_effect=RuntimeError("label service unavailable")),
+        ):
+            pc.die(NUMBER, "NEEDS-PERSON", "approval still withdrawn")
+
+        end = json.loads(pc.LEDGER.read_text(encoding="utf-8").splitlines()[-1])
+        self.assertEqual(end.get("generation"), "generation-2")
+        self.assertEqual(authority.snapshot.record.wake_updated_at_utc_ms, 1_900_000_010_500)
+        self.assertFalse(
+            shared_steps._pr_is_candidate(ctx, row),
+            "a removal before the new park must not release it when the label write fails",
+        )
 
 
 if __name__ == "__main__":
