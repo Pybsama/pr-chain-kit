@@ -366,6 +366,7 @@ USD spend cap separately, including when Claude is invoked by an absolute path. 
 Codex cannot enforce a per-run spend cap. Each run starts
 from the current clean checkout on its own local branch. The command prints available
 cost and token usage, elapsed time and process outcome, then keeps the worktrees, logs and `results.json` for inspection.
+Malformed or non-object usage metrics are shown as unknown while the result summary is still saved.
 Test and review results say `not run` in this build slice. The command does not publish or merge branches; remove
 retained worktrees with `git worktree remove` and branches with `git branch -d` when finished.
 

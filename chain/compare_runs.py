@@ -54,7 +54,11 @@ def _result(output: str) -> dict:
         if not isinstance(record, dict):
             continue
         if record.get("type") in ("result", "turn.completed"):
-            usage = record.get("usage") or record.get("total_token_usage") or {}
+            usage = record.get("usage")
+            if not isinstance(usage, dict) or not usage:
+                usage = record.get("total_token_usage")
+            if not isinstance(usage, dict):
+                usage = {}
             tokens = record.get("total_tokens")
             if tokens is None:
                 tokens = usage.get("total_tokens")
