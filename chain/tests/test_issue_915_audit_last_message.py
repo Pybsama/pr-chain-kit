@@ -15,6 +15,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 HEAD = "a" * 40
 OTHER_HEAD = "c" * 40
 BASE = "b" * 40
+OTHER_BASE = "d" * 40
 PR = 915
 
 
@@ -105,6 +106,12 @@ class AuditLastMessage(unittest.TestCase):
 
     def test_wrong_head_stays_no_verdict(self):
         result, verdict_path, _head = self.audit([assistant(complete_fail(OTHER_HEAD))])
+        self.assertIsNone(result)
+        self.assertFalse(verdict_path.exists())
+
+    def test_wrong_base_stays_no_verdict(self):
+        text = complete_fail().replace(f"base {BASE}", f"base {OTHER_BASE}")
+        result, verdict_path, _head = self.audit([assistant(text)])
         self.assertIsNone(result)
         self.assertFalse(verdict_path.exists())
 
