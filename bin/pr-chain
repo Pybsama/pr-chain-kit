@@ -4191,19 +4191,30 @@ def missing_optional_check_reviews(verdict, attention, issue_text=""):
                 return len(tail.strip(" :—-").split()) >= 3
         return False
 
+    check_names = tuple(str(name) for name in kit.CHECKS) + tuple(str(item["name"]) for item in attention)
+
     def issue_names_check(name):
-        escaped_name = re.escape(name)
+        name = str(name)
+        pattern = rf"(?<![\w.-]){re.escape(name)}(?![\w.-])"
         for line in issue_text.splitlines():
-            if re.search(rf"`{escaped_name}`", line):
-                return True
-            match = re.search(rf"(?<![\w.-]){escaped_name}(?![\w.-])", line)
-            if match:
+            for match in re.finditer(pattern, line):
+                inside_another_name = any(
+                    other != name and len(other) > len(name) and any(
+                        other_match.start() <= match.start() and other_match.end() >= match.end()
+                        for other_match in re.finditer(
+                            rf"(?<![\w.-]){re.escape(other)}(?![\w.-])", line
+                        )
+                    )
+                    for other in check_names
+                )
+                if inside_another_name:
+                    continue
+                if line[match.start() - 1:match.start()] == "`" and line[match.end():match.end() + 1] == "`":
+                    return True
                 nearby = line[max(0, match.start() - 40):match.end() + 40]
                 if re.search(r"\b(?:check|job|workflow|status)\b", nearby, flags=re.IGNORECASE):
                     return True
         return False
-
-    check_names = tuple(str(name) for name in kit.CHECKS) + tuple(item["name"] for item in attention)
 
     def row_starts_with(line, name):
         return bool(re.match(
