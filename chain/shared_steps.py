@@ -1645,8 +1645,23 @@ def _person_park(ctx, number, snapshot):
         return None
     wake_ms = _record_value(snapshot, "wake_updated_at_utc_ms")
     condition = (_record_value(snapshot, "wake_condition") or "").removeprefix("status:")
-    if condition != "NEEDS-PERSON" or type(wake_ms) is not int:
+    if condition != "NEEDS-PERSON":
         return None
+    if type(wake_ms) is not int:
+        # Older shared parks omitted the wake time; their claim commit is the shared park boundary.
+        try:
+            oid = getattr(snapshot, "oid", None)
+            commit_time = getattr(getattr(_authority(ctx), "store", None), "commit_time_utc_ms", None)
+            if not isinstance(oid, str) or not callable(commit_time):
+                return str(_record_value(snapshot, "park_reason") or ""), float("inf")
+            wake_ms = commit_time(oid)
+        except Exception:  # noqa: BLE001 -- without a park time a label removal cannot safely release the claim
+            return str(_record_value(snapshot, "park_reason") or ""), float("inf")
+        if type(wake_ms) is not int or wake_ms < 1:
+            return str(_record_value(snapshot, "park_reason") or ""), float("inf")
+        # Git commit timestamps have one-second precision. Require a later timeline event to avoid releasing on
+        # a label removal that happened earlier in the same timestamp second.
+        wake_ms += 1000
     return str(_record_value(snapshot, "park_reason") or ""), wake_ms / 1000
 
 
