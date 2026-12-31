@@ -211,6 +211,8 @@ the next committer brief includes those details without copying the rejected tex
 - Build and fix worktrees install a Ruff pre-commit hook for staged added Python lines. The field guide
   gives agents the exact command to run; the final gate also tries Ruff's safe fixes before rejecting findings.
   Both gates and the safe fixes use Ruff from the configured Python interpreter, regardless of the Ruff on PATH.
+  The repository selects `E4`, `E7`, `E9` and `F` explicitly in `pyproject.toml`, so Ruff's version defaults do not
+  change the findings.
   Fix rounds check only their added lines that are also in the PR delta, excluding earlier PR lines and changes
   brought in by a main merge. Build rounds check the whole PR delta.
 - Unrelated findings become issues, ranked: each distinct `Follow-up:` bullet is filed as its own issue
