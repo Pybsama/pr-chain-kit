@@ -112,6 +112,18 @@ class AuditLastMessage(unittest.TestCase):
         self.assertIsNone(result)
         self.assertFalse(verdict_path.exists())
 
+    def test_message_that_indents_an_earlier_review_stays_no_verdict(self):
+        old_review = complete_fail()
+        earlier = self.pc.WORK / "prs" / str(PR) / "r1-review" / "verdict.md"
+        earlier.parent.mkdir(parents=True, exist_ok=True)
+        earlier.write_text(old_review, encoding="utf-8")
+        quote = "\n".join("    " + line for line in old_review.splitlines())
+        text = old_review.replace("Follow-up: none\nVERDICT: FAIL",
+                                  "Previous review:\n" + quote + "\nFollow-up: none\nVERDICT: FAIL")
+        result, verdict_path, _head = self.audit([assistant(text)])
+        self.assertIsNone(result)
+        self.assertFalse(verdict_path.exists())
+
     def test_last_assistant_message_without_text_does_not_reuse_an_earlier_fail(self):
         tool_call = {"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Read"}]}}
         result, verdict_path, _head = self.audit([assistant(complete_fail()), tool_call])
