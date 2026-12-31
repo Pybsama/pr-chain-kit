@@ -4222,6 +4222,22 @@ def missing_optional_check_reviews(verdict, attention, issue_text=""):
             for other in check_names
         )
 
+    def finding_names_check(line, name):
+        pattern = rf"(?<![\w./\\-]){re.escape(name)}(?![\w./\\-])"
+        for match in re.finditer(pattern, line):
+            inside_another_name = any(
+                other != name and len(other) > len(name) and any(
+                    other_match.start() <= match.start() and other_match.end() >= match.end()
+                    for other_match in re.finditer(
+                        rf"(?<![\w./\\-]){re.escape(other)}(?![\w./\\-])", line
+                    )
+                )
+                for other in check_names
+            )
+            if not inside_another_name:
+                return True
+        return False
+
     for item in attention:
         if item["state"] != "red":
             continue
@@ -4248,7 +4264,7 @@ def missing_optional_check_reviews(verdict, attention, issue_text=""):
         if (issue_named or pr_caused) and not base_failure:
             failed_with_finding = (verdict.splitlines()[0:1] == ["FAIL"] and any(
                 re.match(r"\s*-\s+P[012]\b", line)
-                and re.search(rf"(?<![\w./\\-]){re.escape(name)}(?![\w./\\-])", line)
+                and finding_names_check(line, name)
                 for line in findings))
             if not failed_with_finding:
                 missing.append(item["name"])
