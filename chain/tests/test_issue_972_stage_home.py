@@ -30,3 +30,39 @@ finally:
     config.remove_stage_home(home)
     config.CFG.work, config.CFG.agent_home = old_work, old_agent_home
     shutil.rmtree(root)
+
+race_root = pathlib.Path(tempfile.mkdtemp(prefix="stage-home-race--"))
+race_work = race_root / "work"
+race_base = race_work / "stage-home"
+race_moved = race_work / "stage-home-moved"
+race_outside = race_root / "outside"
+race_base.mkdir(parents=True)
+race_outside.mkdir()
+old_work, old_agent_home = config.CFG.work, config.CFG.agent_home
+real_mkdtemp = config.tempfile.mkdtemp
+race_home = None
+
+
+def swap_base_then_create(*, prefix, dir):
+    race_base.rename(race_moved)
+    race_base.symlink_to(race_outside, target_is_directory=True)
+    return real_mkdtemp(prefix=prefix, dir=dir)
+
+
+try:
+    config.CFG.work = race_work
+    config.CFG.agent_home = "per-stage"
+    config.tempfile.mkdtemp = swap_base_then_create
+    try:
+        race_home = config.make_stage_home()
+    except RuntimeError as exc:
+        assert "symlink" in str(exc), exc
+    else:
+        assert race_home.resolve().is_relative_to(race_work.resolve()), (
+            f"stage HOME escaped work after base replacement: {race_home.resolve()}"
+        )
+finally:
+    config.tempfile.mkdtemp = real_mkdtemp
+    config.remove_stage_home(race_home)
+    config.CFG.work, config.CFG.agent_home = old_work, old_agent_home
+    shutil.rmtree(race_root)
