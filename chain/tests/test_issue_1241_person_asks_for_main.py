@@ -25,6 +25,8 @@ class PersonAsksForMain(unittest.TestCase):
         loader = importlib.machinery.SourceFileLoader("pc1241", str(ROOT / "bin/pr-chain"))
         pc = self.pc = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
         loader.exec_module(pc)
+        # the config is read once per process, so KIT_WORK alone gives every test the first test's folder
+        pc.WORK, pc.LEDGER = self.root / "work", self.root / "work" / "ledger.jsonl"
         self.repo = pc.CHECKOUT = self.root / "checkout"
         subprocess.run(["git", "init", "-q", "--bare", str(self.root / "origin.git")], check=True)
         subprocess.run(["git", "init", "-q", "-b", "main", str(self.repo)], check=True)
