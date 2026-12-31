@@ -205,6 +205,11 @@ class NeedsPersonParkTest(unittest.TestCase):
             )
 
             self.assertFalse(shared_steps._pr_is_candidate(ctx, row), "an old removal must not release the park")
+            pc_module.label_events = lambda _number: [("unlabeled", 1_900_000_001)]
+            self.assertTrue(
+                shared_steps._pr_is_candidate(ctx, row),
+                "a removal one second after the claim commit releases the park",
+            )
             pc_module.label_events = lambda _number: [("unlabeled", 1_900_000_002)]
             self.assertTrue(shared_steps._pr_is_candidate(ctx, row), "a newer removal releases the park")
 
