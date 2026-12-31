@@ -123,6 +123,15 @@ class AuditLastMessage(unittest.TestCase):
         self.assertIsNone(result)
         self.assertFalse(verdict_path.exists())
 
+    def test_message_that_repeats_an_earlier_transcript_without_verdict_stays_no_verdict(self):
+        old_review = complete_fail()
+        earlier = self.pc.WORK / "prs" / str(PR) / "r1-gate.old" / "out.jsonl"
+        earlier.parent.mkdir(parents=True, exist_ok=True)
+        earlier.write_text(json.dumps(assistant(old_review)) + "\n", encoding="utf-8")
+        result, verdict_path, _head = self.audit([assistant(old_review)])
+        self.assertIsNone(result)
+        self.assertFalse(verdict_path.exists())
+
     def test_message_that_indents_an_earlier_review_stays_no_verdict(self):
         old_review = complete_fail()
         earlier = self.pc.WORK / "prs" / str(PR) / "r1-review" / "verdict.md"
