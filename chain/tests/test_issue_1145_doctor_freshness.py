@@ -497,6 +497,43 @@ class DoctorFreshness(unittest.TestCase):
 
             self.assertNotIn("doctor", commands, commands)
 
+    def test_lock_rejected_refresh_backs_off_before_retrying(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            now = 1000.0
+            report = work / "doctor.json"
+            report.write_text(json.dumps({"ts": "stale", "rows": []}))
+            os.utime(report, (now - 301, now - 301))
+            process = SimpleNamespace(pid=42, returncode=loop.github.EX_LIMITED,
+                                      poll=lambda: loop.github.EX_LIMITED)
+            stop = work / "STOP"
+            commands = []
+            clock = SimpleNamespace(time=lambda: now, monotonic=lambda: now, strftime=time.strftime,
+                                    localtime=time.localtime, sleep=lambda _seconds: None)
+
+            def spawn(_log, command, *_args, **_kwargs):
+                commands.append(command)
+                if command == "batch-step":
+                    return None
+                child = SimpleNamespace(pid=43, returncode=0, poll=lambda: 0)
+                return child, 0
+
+            with (
+                patch.object(loop, "time", clock), patch.object(loop, "WORK", work), patch.object(loop, "STOP", stop),
+                patch.object(loop, "UPDATE_ROOT", None),
+                patch.object(loop, "jobs_from_before", return_value={
+                    "doctor-report": [process, work / "doctor-report.log", 0],
+                }),
+                patch.object(loop, "spawn_logged_current", spawn), patch.object(loop, "poll_budget"),
+                patch.object(loop, "chains_out", return_value=0), patch.object(loop, "start_pause", return_value=0),
+                patch.object(loop, "threads", return_value=1), patch.object(loop, "resume_slot", return_value=None),
+                patch.object(loop, "auto_slot", return_value=None), patch.object(loop, "looking", return_value=[]),
+                patch.object(loop, "nap", side_effect=stop.touch), patch.object(loop, "say"),
+            ):
+                loop.main()
+
+            self.assertNotIn("doctor", commands, commands)
+
     def test_loop_starts_one_read_only_refresh_when_due(self):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
