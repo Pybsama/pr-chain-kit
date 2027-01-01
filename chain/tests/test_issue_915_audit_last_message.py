@@ -24,7 +24,9 @@ def assistant(text):
 
 
 def complete_fail(head=HEAD):
-    return (f"FAIL\nhead {head}\nbase {BASE}\nAccepts:\n- audit completed\nCommands:\n- focused audit\n"
+    return (f"FAIL\nhead {head}\nbase {BASE}\nAccepts:\n"
+            "- exact-head recovery - met by bin/pr-chain:3743 - proven by chain/tests/test_issue_915_audit_last_message.py\n"
+            "Commands:\n- `python -B chain/tests/test_issue_915_audit_last_message.py` -> Ran 18 tests / OK\n"
             "Not read: none\nFindings:\n- P1 bin/pr-chain:4232 - audit failure is lost - verdict file is missing - focused audit\n"
             "Follow-up: none\nVERDICT: FAIL")
 
@@ -136,6 +138,20 @@ class AuditLastMessage(unittest.TestCase):
         self.assertIsNone(result)
         self.assertFalse(verdict_path.exists())
 
+    def test_nonempty_but_malformed_accepts_and_commands_stay_no_verdict(self):
+        text = complete_fail()
+        text = text.replace(
+            "- exact-head recovery - met by bin/pr-chain:3743 - proven by chain/tests/test_issue_915_audit_last_message.py",
+            "- unrelated filler",
+        )
+        text = text.replace(
+            "- `python -B chain/tests/test_issue_915_audit_last_message.py` -> Ran 18 tests / OK",
+            "- ran something",
+        )
+        result, verdict_path, _head = self.audit([assistant(text)])
+        self.assertIsNone(result)
+        self.assertFalse(verdict_path.exists())
+
     def test_finding_without_trigger_and_command_stays_no_verdict(self):
         text = (f"FAIL\nhead {HEAD}\nbase {BASE}\nAccepts:\n- issue criteria checked\nCommands:\n"
                 "- focused audit: completed\nNot read: none\nFindings:\n"
@@ -180,6 +196,16 @@ class AuditLastMessage(unittest.TestCase):
         earlier.parent.mkdir(parents=True, exist_ok=True)
         earlier.write_text(json.dumps(assistant(old_review)) + "\n", encoding="utf-8")
         current_review = old_review.replace("- focused audit\nNot read", "- refreshed audit\nNot read")
+        result, verdict_path, _head = self.audit([assistant(current_review)])
+        self.assertIsNone(result)
+        self.assertFalse(verdict_path.exists())
+
+    def test_message_that_edits_a_finding_in_an_earlier_transcript_stays_no_verdict(self):
+        old_review = complete_fail()
+        earlier = self.pc.WORK / "prs" / str(PR) / "r1-gate.old" / "out.jsonl"
+        earlier.parent.mkdir(parents=True, exist_ok=True)
+        earlier.write_text(json.dumps(assistant(old_review)) + "\n", encoding="utf-8")
+        current_review = old_review.replace("audit failure is lost", "audit failure was misplaced")
         result, verdict_path, _head = self.audit([assistant(current_review)])
         self.assertIsNone(result)
         self.assertFalse(verdict_path.exists())
