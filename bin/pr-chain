@@ -3999,9 +3999,12 @@ def judged_current_text(d, info):
     """True unless the saved review snapshot shows another PR title or body than GitHub has now (#1288)."""
     brief, body = d / "brief.md", d / "pr.md"
     if not (brief.exists() and body.exists()):
-        return True  # no snapshot to compare with
+        return False  # a missing snapshot cannot prove that the saved FAIL judged current text
     title = f"GitHub title (a separate field, not part of the body): {info['title']}\n"
-    return title.encode() in brief.read_bytes() and body.read_bytes() == public_pr_body(info).encode()
+    try:
+        return title.encode() in brief.read_bytes() and body.read_bytes() == public_pr_body(info).encode()
+    except OSError:
+        return False  # an unreadable snapshot cannot prove that the saved FAIL judged current text
 
 
 def public_pr_body(info):
@@ -4365,7 +4368,7 @@ def review(pr, rnd, kind, model, post, old=None, extra="", fix_too=False):
             if v != "FAIL" or DRY:
                 return v, vp, head
             if not judged_current_text(d, info):
-                log(f"#{pr} r{rnd}-{kind}: the PR title or body changed after this FAIL; reviewing again")
+                log(f"#{pr} r{rnd}-{kind}: the PR title or body changed after this FAIL, or its saved text snapshot is missing; reviewing again")
             elif judged_by_current_rules(vp):
                 return v, vp, head
     if d.exists() and not DRY:
