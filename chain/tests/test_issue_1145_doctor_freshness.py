@@ -168,6 +168,8 @@ class DoctorFreshness(unittest.TestCase):
                 ("refreshing", {"rows": [], "at": now, "busy": True, "valid": False, "failed": False}),
                 ("stale", {"rows": [{"pr": 42}], "at": now - 181, "busy": False, "valid": True, "failed": False}),
                 ("failed", {"rows": [{"pr": 42}], "at": now, "busy": False, "valid": False, "failed": True}),
+                ("partial", {"rows": [{"pr": n} for n in range(1000, 1100)], "at": now,
+                              "busy": False, "valid": True, "failed": False}),
             ]
 
             for status, cache in cases:
