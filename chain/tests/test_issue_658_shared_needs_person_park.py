@@ -21,6 +21,7 @@ os.environ["PR_CHAIN_CONFIG"] = fixture_config.path()
 loader = importlib.machinery.SourceFileLoader("needs_person_chain", str(ROOT / "bin/pr-chain"))
 pc = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
 loader.exec_module(pc)
+LABEL_EVENTS = pc.label_events
 
 LABEL = "chain/needs-person"
 NUMBER = 7
@@ -300,9 +301,8 @@ class NeedsPersonParkTest(unittest.TestCase):
         }
         pc.set_state(NUMBER, status="NEEDS-PERSON", why="approval withdrawn")
         ctx = shared_context(pc, authority, row, [])
-        label_events = pc.label_events
 
-        with mock.patch.object(pc, "label_events", label_events):
+        with mock.patch.object(pc, "label_events", LABEL_EVENTS):
             with mock.patch.object(
                 pc,
                 "sh",
