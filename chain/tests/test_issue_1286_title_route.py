@@ -45,4 +45,14 @@ with tempfile.TemporaryDirectory() as temp:
     (d / "new-pr-title.md").write_text("fix: both")
     assert pc.post_pr_text(7, d) is True
     assert [c[6] for c in calls] == ["--body-file", "--title"], calls
+    # shared mode: the write has one observable end state, so an interrupted one reconciles from GitHub
+    import json, sys
+    sys.path.insert(0, str(root / "chain"))
+    import github, shared_publisher
+    argv = ["gh", "pr", "edit", "7", "-R", "o/r", "--title", "fix: both"]
+    details = shared_publisher._state_details(argv, "o/r")
+    assert details == {"repository": "o/r", "number": 7, "action": "title", "title": "fix: both"}, details
+    for shown, expected in (("fix: both", True), ("old", False)):
+        github.run = lambda *a, **kw: SimpleNamespace(returncode=0, stdout=json.dumps({"title": shown, "state": "open"}))
+        assert (shared_publisher._observe_state(details) is not shared_publisher.Unknown) is expected, shown
 print("title route checks passed")
