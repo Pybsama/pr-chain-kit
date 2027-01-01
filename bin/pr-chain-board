@@ -1287,11 +1287,12 @@ def state(pick_pr=None):
     pick_busy = pick_cache.get("busy", False)
     picks_current = (pick_valid and not pick_busy
                      and time.time() - pick_cache["at"] < 180)
-    pick_status = ("current" if picks_current else "refreshing" if pick_busy
+    pick_partial = picks_current and len(pick_cache["rows"]) >= 100
+    pick_status = ("partial" if pick_partial else "current" if picks_current else "refreshing" if pick_busy
                    else "failed" if pick_cache.get("failed") else "stale" if pick_valid else "unavailable")
     open_prs = ({row["pr"] for row in pick_cache["rows"]
                  if isinstance(row, dict) and isinstance(row.get("pr"), int)
-                 and not isinstance(row.get("pr"), bool)} if picks_current else None)
+                 and not isinstance(row.get("pr"), bool)} if picks_current and not pick_partial else None)
     diagnostic = doctor_report.board_snapshot(WORK, open_prs=open_prs, open_prs_status=pick_status)
     out["problems"] = diagnostic["rows"]
     out["problems_ts"] = diagnostic["ts"]

@@ -87,7 +87,7 @@ def board_snapshot(
                           if row.get("kind") != "needs-you" or row.get("pr") in open_prs]
         result["open_prs_status"] = "current"
     else:
-        if open_prs_status not in {"failed", "refreshing", "stale", "unavailable"}:
+        if open_prs_status not in {"failed", "partial", "refreshing", "stale", "unavailable"}:
             open_prs_status = "unknown"
         result["open_prs_status"] = open_prs_status
     refresh = dict(result["refresh"])
@@ -126,6 +126,7 @@ def board_snapshot(
             and any(row.get("kind") == "needs-you" for row in result["rows"])):
         what = {
             "failed": "Open PR list refresh failed; waiting-for-person findings are unverified",
+            "partial": "Open PR list is incomplete; waiting-for-person findings are unverified",
             "refreshing": "Open PR list is refreshing; waiting-for-person findings are unverified",
             "stale": "Open PR list is stale; waiting-for-person findings are unverified",
             "unavailable": "Open PR list is unavailable; waiting-for-person findings are unverified",
@@ -133,6 +134,7 @@ def board_snapshot(
         }[result["open_prs_status"]]
         action = {
             "failed": "refresh failed",
+            "partial": "list incomplete",
             "refreshing": "refresh pending",
             "stale": "refresh due",
             "unavailable": "refresh unavailable",
