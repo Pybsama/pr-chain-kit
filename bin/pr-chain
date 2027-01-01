@@ -3721,6 +3721,7 @@ def audit_fail_from_last_message(outdir, pr, head, base):
     except OSError:
         return None
     message = ""
+    saw_json_record = False
     for row in records:
         if not row.strip():
             continue
@@ -3729,6 +3730,7 @@ def audit_fail_from_last_message(outdir, pr, head, base):
         except (TypeError, ValueError):
             message = ""
             continue
+        saw_json_record = True
         if not isinstance(record, dict) or record.get("type") != "assistant":
             continue
         message = ""
@@ -3740,6 +3742,8 @@ def audit_fail_from_last_message(outdir, pr, head, base):
                   if isinstance(item, dict) and item.get("type") == "text" and isinstance(item.get("text"), str)]
         if blocks:
             message = "\n".join(blocks).strip()
+    if not saw_json_record:
+        message = "\n".join(records).strip()
     lines = message.splitlines()
     if (not lines or lines[0] != "FAIL" or lines[-1] != "VERDICT: FAIL"
             or [line for line in lines if line.startswith("head ")] != [f"head {head}"]
