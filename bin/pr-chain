@@ -688,8 +688,15 @@ def _shared_publish_gh(argv, *, env=None, cwd=None, timeout=300):
     failed = lambda why: _subprocess.CompletedProcess(argv, 75, "", why)
     owner = _shared_owner_context()
     batch = SHARED_BATCH_PUBLISHER
+    unclaimed_cleanup = None
     if owner is None and batch is None:
-        return failed("no verified shared resource owns this GitHub write")
+        from shared_publisher import _state_details
+        details = _state_details(argv, CFG.slug)
+        labels = details.get("remove") if details and details.get("action") == "labels" else None
+        if (not labels or details.get("add")
+                or any(label != HUMAN_LABEL and not label.startswith("pr-chain/") for label in labels)):
+            return failed("no verified shared resource owns this GitHub write")
+        unclaimed_cleanup = details
     target = _shared_gh_target(argv[1:])
     if target != CFG.slug.lower():
         return failed("shared GitHub write must explicitly target the configured repository")
@@ -698,7 +705,7 @@ def _shared_publish_gh(argv, *, env=None, cwd=None, timeout=300):
     if owner is not None and owner.kind in ("issue", "repository") and argv[1:3] in (
             ["pr", "create"], ["issue", "create"]) and NO_BUILD.exists():
         return failed("issue building was paused before publication")
-    publisher = batch if batch is not None else owner.publisher
+    publisher = batch if batch is not None else getattr(owner, "publisher", None)
     try:
         if owner is not None:
             if owner.supervisor is not None:
@@ -718,6 +725,10 @@ def _shared_publish_gh(argv, *, env=None, cwd=None, timeout=300):
         operation_id = _shared_effect_operation_id(owner, "github", argv) if owner else (
             "batch:" + hashlib.sha256((current_shared_operation_scope() + "\0" + json.dumps(list(map(str, argv)))).encode()).hexdigest())
         send = lambda call_argv=None: github.run((call_argv or argv)[1:], env=env, cwd=cwd, check=False, timeout=timeout)
+        if unclaimed_cleanup is not None:
+            if gh_client().pr(unclaimed_cleanup["number"], max_age=0)["state"] not in ("MERGED", "CLOSED"):
+                return failed("unclaimed label cleanup requires a closed pull request")
+            return send()
         if argv[1:3] == ["pr", "create"]:
             return create_pull_request(publisher, argv, send, operation_id=operation_id,
                                        app_slug=config.SHARED_CONFIG["github"].get("publisher_app_slug"), env=env)
