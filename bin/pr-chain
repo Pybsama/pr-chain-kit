@@ -3714,7 +3714,7 @@ def parse_verdict(path):
     return w if w in ("PASS", "FAIL") else None  # NOT-SHOWN is no answer since 11-16: the reviewer shoots it or FAILs
 
 
-def audit_fail_from_last_message(outdir, pr, head, base):
+def audit_fail_from_last_message(outdir, pr, head, base, accepts_path=None):
     """Recover only a complete, exact-head audit FAIL that was the agent's final assistant message."""
     try:
         records = (outdir / "out.jsonl").read_text(errors="replace").splitlines()
@@ -3780,6 +3780,27 @@ def audit_fail_from_last_message(outdir, pr, head, base):
     if not accepts or any(not (line == "NOT MET" or re.fullmatch(
             r"- .+ - (?:met by .+:\d+ - proven by .+|NOT MET)", line)) for line in accepts):
         return None
+    if accepts_path is not None:
+        try:
+            requested_lines = accepts_path.read_text(errors="replace").splitlines()
+        except OSError:
+            return None
+        requested = []
+        for line in requested_lines:
+            if not line.strip():
+                continue
+            if not line.startswith("- ") or not line[2:].strip():
+                return None
+            requested.append(re.sub(r"\s+", " ", line[2:]).strip().casefold())
+        reported = []
+        for line in accepts:
+            match = re.fullmatch(r"- (.+) - (?:met by .+:\d+ - proven by .+|NOT MET)", line)
+            if not match:
+                return None
+            reported.append(re.sub(r"\s+", " ", match.group(1)).strip().casefold())
+        if (not requested or len(set(requested)) != len(requested)
+                or len(reported) != len(requested) or set(reported) != set(requested)):
+            return None
     commands = section_content("Commands:")
     if not commands:
         return None
@@ -4506,7 +4527,8 @@ def review(pr, rnd, kind, model, post, old=None, extra="", fix_too=False):
             final_verdict = vp.read_text(errors="replace") if vp.exists() else ""
             missing = missing_optional_check_reviews(final_verdict, attention, issue_text)
             if not vp.exists() and kind == "gate":
-                recovered = audit_fail_from_last_message(d, pr, head, main)
+                recovered = audit_fail_from_last_message(
+                    d, pr, head, main, accepts_path=d / "probes" / "accept.md")
                 if recovered is not None and not missing_optional_check_reviews(recovered, attention, issue_text):
                     vp.write_text(recovered + "\n", encoding="utf-8")
                     log(f"#{pr} gate verdict recovered from final assistant message in out.jsonl")
@@ -4522,7 +4544,8 @@ def review(pr, rnd, kind, model, post, old=None, extra="", fix_too=False):
     else:
         verdict = parse_verdict(vp) if not DRY else "DRY"
         if kind == "gate" and not DRY and verdict is None and not vp.exists():
-            recovered = audit_fail_from_last_message(d, pr, head, main)
+            recovered = audit_fail_from_last_message(
+                d, pr, head, main, accepts_path=d / "probes" / "accept.md")
             if recovered is not None:
                 vp.write_text(recovered + "\n", encoding="utf-8")
                 log(f"#{pr} gate verdict recovered from final assistant message in out.jsonl")
