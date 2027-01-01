@@ -21,6 +21,7 @@ os.environ["PR_CHAIN_CONFIG"] = fixture_config.path()
 loader = importlib.machinery.SourceFileLoader("needs_person_chain", str(ROOT / "bin/pr-chain"))
 pc = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
 loader.exec_module(pc)
+LABEL_EVENTS = pc.label_events
 
 LABEL = "chain/needs-person"
 NUMBER = 7
@@ -282,6 +283,51 @@ class NeedsPersonParkTest(unittest.TestCase):
             shared_steps._pr_is_candidate(ctx, row),
             "a removal in the next timeline second releases the park",
         )
+
+    def test_person_park_release_preserves_subsecond_timeline_order(self):
+        authority = FakeAuthority(shared_authority.ClaimLifecycle.WAITING)
+        authority.snapshot.record.wake_condition = "status:NEEDS-PERSON"
+        authority.snapshot.record.park_reason = "approval withdrawn"
+        authority.snapshot.record.wake_updated_at_utc_ms = 1_900_000_000_500
+        row = {
+            "number": NUMBER,
+            "state": "OPEN",
+            "author": {"login": "worker"},
+            "baseRefName": pc.CFG.branch,
+            "isCrossRepository": False,
+            "headRefName": "feature",
+            "headRefOid": "head-1",
+            "labels": [],
+        }
+        pc.set_state(NUMBER, status="NEEDS-PERSON", why="approval withdrawn")
+        ctx = shared_context(pc, authority, row, [])
+
+        with mock.patch.object(pc, "label_events", LABEL_EVENTS):
+            with mock.patch.object(
+                pc,
+                "sh",
+                return_value=SimpleNamespace(
+                    returncode=0,
+                    stdout=f"unlabeled\t{LABEL}\t2030-03-17T17:46:40.200Z\n",
+                ),
+            ):
+                self.assertFalse(
+                    shared_steps._pr_is_candidate(ctx, row),
+                    "a removal at 200 ms must not release a park at 500 ms",
+                )
+
+            with mock.patch.object(
+                pc,
+                "sh",
+                return_value=SimpleNamespace(
+                    returncode=0,
+                    stdout=f"unlabeled\t{LABEL}\t2030-03-17T17:46:40.800Z\n",
+                ),
+            ):
+                self.assertTrue(
+                    shared_steps._pr_is_candidate(ctx, row),
+                    "a removal at 800 ms must release a park at 500 ms",
+                )
 
 
 if __name__ == "__main__":

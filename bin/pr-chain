@@ -946,7 +946,7 @@ def last_end(pr):
 def label_events(pr):
     """(event, epoch seconds) for each chain/needs-person event on one PR, oldest first, from the issue timeline (#640).
     Raises on any failure: a timeline that cannot be read is never a release."""
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     r = sh("gh", "api", f"repos/{REPO}/issues/{pr}/events", "--paginate", "--jq",
            '.[] | select(.event == "labeled" or .event == "unlabeled") | [.event, .label.name, .created_at] | @tsv')
@@ -956,7 +956,7 @@ def label_events(pr):
     for line in r.stdout.splitlines():
         kind, name, created = line.split("\t")
         if name == NEEDS_PERSON_LABEL:
-            at = datetime.strptime(created, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+            at = datetime.fromisoformat(created.replace("Z", "+00:00")).timestamp()
             events.append((kind, at))
     return events
 
