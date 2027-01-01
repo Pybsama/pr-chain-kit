@@ -1,5 +1,6 @@
 """A cached FAIL is judged again when the PR title or body it was written for changed (#1288)."""
 import atexit
+import itertools
 import importlib.machinery
 import importlib.util
 import os
@@ -73,6 +74,8 @@ def failing_review(_role, _model, _brief, _cwd, outdir, _pr):
 
 
 pc.run_agent = failing_review
+ticks = itertools.count(int(pc.time.time()))
+pc.time.time = lambda: next(ticks)  # each retired round folder is named by the second
 
 
 def review_runs():
