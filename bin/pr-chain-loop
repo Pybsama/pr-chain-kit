@@ -282,6 +282,7 @@ def resume_slot(running, last_resume, now, backoff_of):
 
 def maybe_start_doctor_report(running, last_attempt, now=None):
     now = time.time() if now is None else now
+    last_attempt = max(last_attempt, doctor_report.last_attempt(WORK))
     if not doctor_report.refresh_due(WORK, now, last_attempt, "doctor-report" in running):
         return last_attempt
     log = WORK / "logs" / "doctor-report.log"
@@ -434,6 +435,7 @@ def main():
                 p, log, pos = running.pop(pr)
                 if pr == "doctor-report":
                     if p.returncode == github.EX_LIMITED:
+                        doctor_attempt = max(doctor_attempt, doctor_report.last_attempt(WORK), time.time())
                         say("doctor report skipped; another read-only refresh is running")
                     else:
                         status = doctor_report.refresh_status(WORK)
