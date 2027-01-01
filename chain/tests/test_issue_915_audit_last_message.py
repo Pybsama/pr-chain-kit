@@ -202,7 +202,17 @@ class AuditLastMessage(unittest.TestCase):
         earlier.parent.mkdir(parents=True, exist_ok=True)
         earlier.write_text(json.dumps(assistant(old_review)) + "\n", encoding="utf-8")
         copied = old_review.replace("bin/pr-chain:4232", "bin/pr-chain:4600")
-        result, verdict_path, _head = self.audit([assistant(copied)])
+        result, verdict_path, _head = self.audit([assistant(copied)], accept_items=ACCEPT_ITEMS)
+        self.assertIsNone(result)
+        self.assertFalse(verdict_path.exists())
+
+    def test_message_that_substantially_rewords_an_earlier_finding_stays_no_verdict(self):
+        old_review = complete_fail()
+        earlier = self.pc.WORK / "prs" / str(PR) / "r1-review" / "verdict.md"
+        earlier.parent.mkdir(parents=True, exist_ok=True)
+        earlier.write_text(old_review, encoding="utf-8")
+        rewritten = old_review.replace("audit failure is lost", "database corruption destroys every record")
+        result, verdict_path, _head = self.audit([assistant(rewritten)], accept_items=ACCEPT_ITEMS)
         self.assertIsNone(result)
         self.assertFalse(verdict_path.exists())
 
