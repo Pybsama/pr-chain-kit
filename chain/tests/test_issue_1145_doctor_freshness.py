@@ -614,6 +614,25 @@ class DoctorFreshness(unittest.TestCase):
             self.assertTrue(doctor_report.refresh_due(work, now, 0, False))
             self.assertFalse(doctor_report.refresh_due(work, now, now - 10, False))
 
+    def test_oversized_refresh_timestamps_do_not_break_board_snapshot(self):
+        for field in ("attempted_at", "completed_at"):
+            with self.subTest(field=field), tempfile.TemporaryDirectory() as tmp:
+                work = Path(tmp)
+                report = work / "doctor.json"
+                report.write_text(json.dumps({"rows": []}))
+                now = 1000
+                stale = now - doctor_report.REFRESH_INTERVAL_SECONDS - 1
+                os.utime(report, (stale, stale))
+                (work / doctor_report.REFRESH_STATUS_NAME).write_text(
+                    json.dumps({field: 10**400})
+                )
+
+                snapshot = doctor_report.board_snapshot(work, now=now)
+
+                self.assertTrue(snapshot["stale"])
+                self.assertEqual(snapshot["rows"][0]["kind"], "diagnostics-stale")
+                self.assertEqual(snapshot["rows"][0]["action"], "refresh due")
+
 
 if __name__ == "__main__":
     unittest.main()
