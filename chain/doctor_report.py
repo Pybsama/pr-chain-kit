@@ -40,7 +40,7 @@ def last_attempt(work: Path) -> float:
     for value in (status.get("attempted_at"), status.get("completed_at")):
         try:
             stamp = float(value or 0)
-        except (TypeError, ValueError):
+        except (OverflowError, TypeError, ValueError):
             continue
         if math.isfinite(stamp) and stamp > latest:
             latest = stamp
