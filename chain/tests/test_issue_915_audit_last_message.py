@@ -136,6 +136,14 @@ class AuditLastMessage(unittest.TestCase):
         self.assertIsNone(result)
         self.assertFalse(verdict_path.exists())
 
+    def test_finding_without_trigger_and_command_stays_no_verdict(self):
+        text = (f"FAIL\nhead {HEAD}\nbase {BASE}\nAccepts:\n- issue criteria checked\nCommands:\n"
+                "- focused audit: completed\nNot read: none\nFindings:\n"
+                "- P1 bin/pr-chain:1 - partial finding - some input\nFollow-up: none\nVERDICT: FAIL")
+        result, verdict_path, _head = self.audit([assistant(text)])
+        self.assertIsNone(result)
+        self.assertFalse(verdict_path.exists())
+
     def test_message_that_repeats_an_earlier_review_stays_no_verdict(self):
         old_review = complete_fail()
         earlier = self.pc.WORK / "prs" / str(PR) / "r1-review" / "verdict.md"
