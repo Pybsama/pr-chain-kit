@@ -27,6 +27,7 @@ def assistant(text):
 def complete_fail(head=HEAD):
     return (f"FAIL\nhead {head}\nbase {BASE}\nAccepts:\n"
             "- exact-head recovery - met by bin/pr-chain:3743 - proven by chain/tests/test_issue_915_audit_last_message.py\n"
+            "Optional check decisions:\nnone\n"
             "Commands:\n- python -B chain/tests/test_issue_915_audit_last_message.py — Ran 20 tests / OK\n"
             "Not read: none\nFindings:\n- P1 bin/pr-chain:4232 - audit failure is lost - verdict file is missing - focused audit\n"
             "Follow-up: none\nVERDICT: FAIL")
@@ -99,8 +100,8 @@ class AuditLastMessage(unittest.TestCase):
         self.pc.ci_evidence = lambda *_args, **_kwargs: (
             "red", [{"name": "optional-check", "state": "red"}])
         text = complete_fail().replace(
-            "Commands:",
-            "Optional check decisions:\n- `optional-check` — unrelated: it did not run on this change.\nCommands:",
+            "Optional check decisions:\nnone\n",
+            "Optional check decisions:\n- `optional-check` — unrelated: it did not run on this change.\n",
         )
         result, verdict_path, head = self.audit([assistant(text)], accept_items=ACCEPT_ITEMS)
         self.assertEqual((result, head), ("FAIL", HEAD))
@@ -134,6 +135,12 @@ class AuditLastMessage(unittest.TestCase):
                 "- P1 bin/pr-chain:1 - incomplete - required sections are missing\n"
                 "Follow-up: none\nVERDICT: FAIL")
         result, verdict_path, _head = self.audit([assistant(text)])
+        self.assertIsNone(result)
+        self.assertFalse(verdict_path.exists())
+
+    def test_missing_required_optional_check_decisions_stays_no_verdict(self):
+        text = complete_fail().replace("Optional check decisions:\nnone\n", "")
+        result, verdict_path, _head = self.audit([assistant(text)], accept_items=ACCEPT_ITEMS)
         self.assertIsNone(result)
         self.assertFalse(verdict_path.exists())
 
