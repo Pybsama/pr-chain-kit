@@ -283,6 +283,52 @@ class NeedsPersonParkTest(unittest.TestCase):
             "a removal in the next timeline second releases the park",
         )
 
+    def test_person_park_release_preserves_subsecond_timeline_order(self):
+        authority = FakeAuthority(shared_authority.ClaimLifecycle.WAITING)
+        authority.snapshot.record.wake_condition = "status:NEEDS-PERSON"
+        authority.snapshot.record.park_reason = "approval withdrawn"
+        authority.snapshot.record.wake_updated_at_utc_ms = 1_900_000_000_500
+        row = {
+            "number": NUMBER,
+            "state": "OPEN",
+            "author": {"login": "worker"},
+            "baseRefName": pc.CFG.branch,
+            "isCrossRepository": False,
+            "headRefName": "feature",
+            "headRefOid": "head-1",
+            "labels": [],
+        }
+        pc.set_state(NUMBER, status="NEEDS-PERSON", why="approval withdrawn")
+        ctx = shared_context(pc, authority, row, [])
+        label_events = pc.label_events
+
+        with mock.patch.object(pc, "label_events", label_events):
+            with mock.patch.object(
+                pc,
+                "sh",
+                return_value=SimpleNamespace(
+                    returncode=0,
+                    stdout=f"unlabeled\t{LABEL}\t2030-03-17T17:46:40.200Z\n",
+                ),
+            ):
+                self.assertFalse(
+                    shared_steps._pr_is_candidate(ctx, row),
+                    "a removal at 200 ms must not release a park at 500 ms",
+                )
+
+            with mock.patch.object(
+                pc,
+                "sh",
+                return_value=SimpleNamespace(
+                    returncode=0,
+                    stdout=f"unlabeled\t{LABEL}\t2030-03-17T17:46:40.800Z\n",
+                ),
+            ):
+                self.assertTrue(
+                    shared_steps._pr_is_candidate(ctx, row),
+                    "a removal at 800 ms must release a park at 500 ms",
+                )
+
 
 if __name__ == "__main__":
     raise SystemExit(unittest.main(verbosity=2))
