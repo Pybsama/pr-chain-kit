@@ -3744,6 +3744,16 @@ def audit_fail_from_last_message(outdir, pr, head, base):
             or [line for line in lines if line.startswith("head ")] != [f"head {head}"]
             or [line for line in lines if line.startswith("base ")] != [f"base {base}"]):
         return None
+    sections = ("Accepts:", "Commands:", "Not read:", "Findings:", "Follow-up:")
+    section_positions = []
+    for section in sections:
+        matches = [index for index, line in enumerate(lines)
+                   if line == section or line.startswith(section + " ")]
+        if len(matches) != 1:
+            return None
+        section_positions.append(matches[0])
+    if section_positions != sorted(section_positions):
+        return None
     try:
         findings = lines.index("Findings:")
     except ValueError:
