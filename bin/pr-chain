@@ -3880,14 +3880,29 @@ def audit_fail_from_last_message(outdir, pr, head, base, accepts_path=None):
                 descriptions.append(re.sub(r"\s+", " ", match.group(1).casefold()).strip())
         return descriptions
 
+    def finding_contexts(text):
+        contexts = []
+        for line in fail_findings(text):
+            match = re.fullmatch(r"- P[0-3] (.+):(\d+) - .+ - (.+) - (.+)", line)
+            if match:
+                path, number, trigger, command = match.groups()
+                context = (f"{path}:{number}", trigger, command)
+                contexts.append(tuple(re.sub(r"\s+", " ", item.casefold()).strip() for item in context))
+        return contexts
+
     quoted = re.sub(r"(?m)^((?:head|base) )[0-9a-f]{40}$", r"\1<sha>", unquote(message))
     current_findings = finding_descriptions(message)
+    current_contexts = finding_contexts(message)
 
     def copied_findings(previous):
         previous_findings = finding_descriptions(previous)
-        return (bool(current_findings) and bool(previous_findings)
-                and all(any(SequenceMatcher(None, current, prior).ratio() >= 0.85
-                            for prior in previous_findings) for current in current_findings))
+        previous_contexts = finding_contexts(previous)
+        matching_contexts = bool(current_contexts) and bool(previous_contexts) and all(
+            any(current == prior for prior in previous_contexts) for current in current_contexts)
+        matching_descriptions = bool(current_findings) and bool(previous_findings) and all(
+            any(SequenceMatcher(None, current, prior).ratio() >= 0.85
+                for prior in previous_findings) for current in current_findings)
+        return matching_contexts or matching_descriptions
 
     try:
         earlier = sorted((WORK / "prs" / str(pr)).glob("r*/verdict.md"))
