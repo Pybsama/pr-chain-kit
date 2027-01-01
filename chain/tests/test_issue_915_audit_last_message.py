@@ -147,6 +147,18 @@ class AuditLastMessage(unittest.TestCase):
         self.assertIsNone(result)
         self.assertFalse(verdict_path.exists())
 
+    def test_fresh_fail_with_one_repeated_and_one_new_finding_is_recovered(self):
+        old_review = complete_fail()
+        earlier = self.pc.WORK / "prs" / str(PR) / "r1-gate.old" / "out.jsonl"
+        earlier.parent.mkdir(parents=True, exist_ok=True)
+        earlier.write_text(json.dumps(assistant(old_review)) + "\n", encoding="utf-8")
+        new_finding = "- P2 bin/pr-chain:4444 - retry log is stale - second state observed - fresh audit"
+        fresh_review = old_review.replace("Commands:\n- focused audit", "Commands:\n- refreshed retry audit").replace(
+            "Follow-up: none", new_finding + "\nFollow-up: none")
+        result, verdict_path, head = self.audit([assistant(fresh_review)])
+        self.assertEqual((result, head), ("FAIL", HEAD))
+        self.assertEqual(verdict_path.read_text(encoding="utf-8").strip(), fresh_review)
+
     def test_message_that_edits_commands_in_an_earlier_transcript_stays_no_verdict(self):
         old_review = complete_fail()
         earlier = self.pc.WORK / "prs" / str(PR) / "r1-gate.old" / "out.jsonl"
