@@ -380,6 +380,7 @@ retained worktrees with `git worktree remove` and branches with `git branch -d` 
 
 - `run <pr>` without `--land` stops at `READY`. `--dry-run` launches nothing.
 - The report excludes zero and negative ledger PR IDs from PR totals; those rows are counted as non-PR keys.
+- Merged PR wall minutes cover the first valid ledger timestamp through the merge, including waiting; Unix epoch timestamps are valid.
 - Compute estimates are opt-in. Set `[compute] enabled = true`, choose an `instance_type`, and set `storage_gb` in
   `pr-chain.toml`; edit `chain/compute-rates.json` with `hourly_usd` per instance type and
   `storage_usd_per_gb_hour`. The Spend page shows model and compute estimates separately. Missing or invalid prices
