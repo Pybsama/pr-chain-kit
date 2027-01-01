@@ -3751,7 +3751,7 @@ def audit_fail_from_last_message(outdir, pr, head, base, accepts_path=None):
         return None
     sections = ("Accepts:", "Optional check decisions:", "Commands:", "Not read:",
                 "Earlier findings:", "Findings:", "Follow-up:")
-    optional_sections = {"Optional check decisions:", "Earlier findings:"}
+    optional_sections = {"Earlier findings:"}
     section_positions = {}
     for section in sections:
         matches = [index for index, line in enumerate(lines)
