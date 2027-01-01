@@ -26,7 +26,7 @@ def assistant(text):
 def complete_fail(head=HEAD):
     return (f"FAIL\nhead {head}\nbase {BASE}\nAccepts:\n"
             "- exact-head recovery - met by bin/pr-chain:3743 - proven by chain/tests/test_issue_915_audit_last_message.py\n"
-            "Commands:\n- `python -B chain/tests/test_issue_915_audit_last_message.py` -> Ran 18 tests / OK\n"
+            "Commands:\n- python -B chain/tests/test_issue_915_audit_last_message.py — Ran 20 tests / OK\n"
             "Not read: none\nFindings:\n- P1 bin/pr-chain:4232 - audit failure is lost - verdict file is missing - focused audit\n"
             "Follow-up: none\nVERDICT: FAIL")
 
@@ -145,7 +145,7 @@ class AuditLastMessage(unittest.TestCase):
             "- unrelated filler",
         )
         text = text.replace(
-            "- `python -B chain/tests/test_issue_915_audit_last_message.py` -> Ran 18 tests / OK",
+            "- python -B chain/tests/test_issue_915_audit_last_message.py — Ran 20 tests / OK",
             "- ran something",
         )
         result, verdict_path, _head = self.audit([assistant(text)])
