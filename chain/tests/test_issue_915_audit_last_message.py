@@ -178,6 +178,16 @@ class AuditLastMessage(unittest.TestCase):
         self.assertIsNone(result)
         self.assertFalse(verdict_path.exists())
 
+    def test_message_that_edits_an_earlier_finding_line_stays_no_verdict(self):
+        old_review = complete_fail()
+        earlier = self.pc.WORK / "prs" / str(PR) / "r1-gate.old" / "out.jsonl"
+        earlier.parent.mkdir(parents=True, exist_ok=True)
+        earlier.write_text(json.dumps(assistant(old_review)) + "\n", encoding="utf-8")
+        copied = old_review.replace("bin/pr-chain:4232", "bin/pr-chain:4600")
+        result, verdict_path, _head = self.audit([assistant(copied)])
+        self.assertIsNone(result)
+        self.assertFalse(verdict_path.exists())
+
     def test_fresh_fail_with_one_repeated_and_one_new_finding_is_recovered(self):
         old_review = complete_fail()
         earlier = self.pc.WORK / "prs" / str(PR) / "r1-gate.old" / "out.jsonl"
@@ -199,6 +209,18 @@ class AuditLastMessage(unittest.TestCase):
             "bin/pr-chain:4232 - audit failure is lost",
             "bin/pr-chain:4600 - retry status is overwritten",
         )
+        result, verdict_path, head = self.audit([assistant(fresh_review)])
+        self.assertEqual((result, head), ("FAIL", HEAD))
+        self.assertEqual(verdict_path.read_text(encoding="utf-8").strip(), fresh_review)
+
+    def test_fresh_distinct_finding_at_same_location_is_recovered(self):
+        old_review = complete_fail()
+        earlier = self.pc.WORK / "prs" / str(PR) / "r1-gate.old" / "out.jsonl"
+        earlier.parent.mkdir(parents=True, exist_ok=True)
+        earlier.write_text(json.dumps(assistant(old_review)) + "\n", encoding="utf-8")
+        old_finding = "- P1 bin/pr-chain:4232 - audit failure is lost - verdict file is missing - focused audit"
+        new_finding = "- P2 bin/pr-chain:4232 - retry counter is stale - optional check timed out twice - rerun the workflow"
+        fresh_review = old_review.replace(old_finding, new_finding)
         result, verdict_path, head = self.audit([assistant(fresh_review)])
         self.assertEqual((result, head), ("FAIL", HEAD))
         self.assertEqual(verdict_path.read_text(encoding="utf-8").strip(), fresh_review)
