@@ -291,6 +291,13 @@ class AuditLastMessage(unittest.TestCase):
         recovered = self.pc.audit_fail_from_last_message(outdir, PR, HEAD, BASE)
         self.assertIsNone(recovered)
 
+    def test_plain_text_complete_fail_is_recovered(self):
+        outdir = self.root / "plain-text"
+        outdir.mkdir()
+        text = complete_fail()
+        (outdir / "out.jsonl").write_text(text, encoding="utf-8")
+        self.assertEqual(self.pc.audit_fail_from_last_message(outdir, PR, HEAD, BASE), text)
+
 
 if __name__ == "__main__":
     unittest.main()
