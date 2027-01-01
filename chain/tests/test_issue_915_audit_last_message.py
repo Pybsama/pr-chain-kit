@@ -74,12 +74,13 @@ class AuditLastMessage(unittest.TestCase):
         self.logs = []
         pc.log = self.logs.append
 
-    def audit(self, messages, accept_items=None):
+    def audit(self, messages, accept_items=None, accept_bullets=True):
         def run_agent(_role, _model, _brief, _cwd, outdir, _pr):
             if accept_items is not None:
                 accepts = pathlib.Path(outdir) / "probes" / "accept.md"
                 accepts.parent.mkdir(parents=True, exist_ok=True)
-                accepts.write_text("".join(f"- {item}\n" for item in accept_items), encoding="utf-8")
+                prefix = "- " if accept_bullets else ""
+                accepts.write_text("".join(f"{prefix}{item}\n" for item in accept_items), encoding="utf-8")
             output = pathlib.Path(outdir) / "out.jsonl"
             output.write_text("".join(json.dumps(record) + "\n" for record in messages), encoding="utf-8")
             return {"rc": 0}
@@ -95,6 +96,13 @@ class AuditLastMessage(unittest.TestCase):
         self.assertEqual((result, head), ("FAIL", HEAD))
         self.assertEqual(verdict_path.read_text(encoding="utf-8").strip(), text)
         self.assertTrue(any("out.jsonl" in line for line in self.logs), self.logs)
+
+    def test_complete_fail_recovers_with_plain_accept_items(self):
+        text = complete_fail()
+        result, verdict_path, head = self.audit(
+            [assistant(text)], accept_items=ACCEPT_ITEMS, accept_bullets=False)
+        self.assertEqual((result, head), ("FAIL", HEAD))
+        self.assertEqual(verdict_path.read_text(encoding="utf-8").strip(), text)
 
     def test_complete_fail_in_last_message_survives_optional_check_retry(self):
         self.pc.ci_evidence = lambda *_args, **_kwargs: (
