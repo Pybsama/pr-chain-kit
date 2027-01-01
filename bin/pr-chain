@@ -3764,7 +3764,7 @@ def audit_fail_from_last_message(outdir, pr, head, base):
                 kept.append(line)
         return "\n".join(kept).strip()
 
-    quoted = unquote(message)
+    quoted = re.sub(r"(?m)^((?:head|base) )[0-9a-f]{40}$", r"\1<sha>", unquote(message))
     try:
         earlier = sorted((WORK / "prs" / str(pr)).glob("r*/verdict.md"))
     except OSError:
@@ -3776,7 +3776,8 @@ def audit_fail_from_last_message(outdir, pr, head, base):
             previous = verdict_path.read_text(errors="replace").strip()
         except OSError:
             return None
-        if len(previous.splitlines()) >= 4 and unquote(previous) in quoted:
+        previous = re.sub(r"(?m)^((?:head|base) )[0-9a-f]{40}$", r"\1<sha>", unquote(previous))
+        if len(previous.splitlines()) >= 4 and previous in quoted:
             return None
     try:
         earlier_transcripts = sorted((WORK / "prs" / str(pr)).glob("r*/out.jsonl"))
@@ -3805,8 +3806,8 @@ def audit_fail_from_last_message(outdir, pr, head, base):
             previous = "\n".join(blocks).strip()
             previous_lines = previous.splitlines()
             if (not previous_lines or previous_lines[0] != "FAIL" or previous_lines[-1] != "VERDICT: FAIL"
-                    or [line for line in previous_lines if line.startswith("head ")] != [f"head {head}"]
-                    or [line for line in previous_lines if line.startswith("base ")] != [f"base {base}"]):
+                    or sum(bool(re.fullmatch(r"head [0-9a-f]{40}", line)) for line in previous_lines) != 1
+                    or sum(bool(re.fullmatch(r"base [0-9a-f]{40}", line)) for line in previous_lines) != 1):
                 continue
             try:
                 prior_findings = previous_lines.index("Findings:")
@@ -3817,8 +3818,9 @@ def audit_fail_from_last_message(outdir, pr, head, base):
                 if line.startswith("Follow-up:"):
                     break
                 prior_finding_lines.append(line)
+            previous = re.sub(r"(?m)^((?:head|base) )[0-9a-f]{40}$", r"\1<sha>", unquote(previous))
             if (any(re.match(r"^- P[0-3] .+:\d+ - .+", line) for line in prior_finding_lines)
-                    and unquote(previous) in quoted):
+                    and previous in quoted):
                 return None
     return message
 
