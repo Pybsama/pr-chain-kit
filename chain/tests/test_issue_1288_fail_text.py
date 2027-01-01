@@ -91,4 +91,10 @@ assert review_runs() == 1, "a changed title must be judged again"
 TEXT["body"] = "corrected body\n"
 assert review_runs() == 1, "a changed body must be judged again"
 assert review_runs() == 0
+(pc.WORK / "prs" / "1288" / "r1-review" / "pr.md").unlink()
+TEXT["title"] = "title after missing PR snapshot"
+assert review_runs() == 1, "a missing PR snapshot must not reuse a FAIL"
+(pc.WORK / "prs" / "1288" / "r1-review" / "brief.md").unlink()
+TEXT["title"] = "title after missing brief snapshot"
+assert review_runs() == 1, "a missing brief snapshot must not reuse a FAIL"
 print("ok   a cached FAIL follows the title and body it judged")
