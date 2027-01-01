@@ -74,7 +74,7 @@ class AuditLastMessage(unittest.TestCase):
         self.logs = []
         pc.log = self.logs.append
 
-    def audit(self, messages, accept_items=None, accept_bullets=True):
+    def audit(self, messages, accept_items=None, accept_bullets=True, plain_text=False):
         def run_agent(_role, _model, _brief, _cwd, outdir, _pr):
             if accept_items is not None:
                 accepts = pathlib.Path(outdir) / "probes" / "accept.md"
@@ -82,7 +82,9 @@ class AuditLastMessage(unittest.TestCase):
                 prefix = "- " if accept_bullets else ""
                 accepts.write_text("".join(f"{prefix}{item}\n" for item in accept_items), encoding="utf-8")
             output = pathlib.Path(outdir) / "out.jsonl"
-            output.write_text("".join(json.dumps(record) + "\n" for record in messages), encoding="utf-8")
+            content = "\n".join(messages) if plain_text else "".join(
+                json.dumps(record) + "\n" for record in messages)
+            output.write_text(content, encoding="utf-8")
             return {"rc": 0}
 
         self.pc.run_agent = run_agent
@@ -340,6 +342,13 @@ class AuditLastMessage(unittest.TestCase):
         text = complete_fail()
         (outdir / "out.jsonl").write_text(text, encoding="utf-8")
         self.assertEqual(self.pc.audit_fail_from_last_message(outdir, PR, HEAD, BASE), text)
+
+    def test_plain_text_complete_fail_with_json_line_is_recovered(self):
+        text = complete_fail().replace("Not read: none", "Not read: none\n{}")
+        result, verdict_path, head = self.audit(
+            [text], accept_items=ACCEPT_ITEMS, plain_text=True)
+        self.assertEqual((result, head), ("FAIL", HEAD))
+        self.assertEqual(verdict_path.read_text(encoding="utf-8").strip(), text)
 
 
 if __name__ == "__main__":
