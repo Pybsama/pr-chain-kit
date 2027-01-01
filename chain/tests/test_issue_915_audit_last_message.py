@@ -129,6 +129,13 @@ class AuditLastMessage(unittest.TestCase):
         self.assertIsNone(result)
         self.assertFalse(verdict_path.exists())
 
+    def test_empty_required_sections_stay_no_verdict(self):
+        text = (f"FAIL\nhead {HEAD}\nbase {BASE}\nAccepts:\nCommands:\nNot read:\nFindings:\n"
+                "- P1 bin/pr-chain:1 - incomplete - evidence sections are empty\nFollow-up:\nVERDICT: FAIL")
+        result, verdict_path, _head = self.audit([assistant(text)])
+        self.assertIsNone(result)
+        self.assertFalse(verdict_path.exists())
+
     def test_message_that_repeats_an_earlier_review_stays_no_verdict(self):
         old_review = complete_fail()
         earlier = self.pc.WORK / "prs" / str(PR) / "r1-review" / "verdict.md"
