@@ -51,6 +51,7 @@ import calendar
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime
+from difflib import SequenceMatcher
 import errno
 import fcntl
 import hashlib
@@ -3846,16 +3847,23 @@ def audit_fail_from_last_message(outdir, pr, head, base):
             end = len(lines)
         return [line for line in lines[start + 1:end] if re.match(r"^- P[0-3] .+:\d+ - .+", line)]
 
-    def finding_locations(text):
-        locations = set()
+    def finding_descriptions(text):
+        descriptions = []
         for line in fail_findings(text):
-            match = re.match(r"^- P[0-3] (.+):(\d+) - ", line)
+            match = re.match(r"^- P[0-3] .+:\d+ - (.+)$", line)
             if match:
-                locations.add((match.group(1), match.group(2).lstrip("0") or "0"))
-        return locations
+                descriptions.append(re.sub(r"\s+", " ", match.group(1).casefold()).strip())
+        return descriptions
 
     quoted = re.sub(r"(?m)^((?:head|base) )[0-9a-f]{40}$", r"\1<sha>", unquote(message))
-    current_locations = finding_locations(message)
+    current_findings = finding_descriptions(message)
+
+    def copied_findings(previous):
+        previous_findings = finding_descriptions(previous)
+        return (bool(current_findings) and bool(previous_findings)
+                and all(any(SequenceMatcher(None, current, prior).ratio() >= 0.85
+                            for prior in previous_findings) for current in current_findings))
+
     try:
         earlier = sorted((WORK / "prs" / str(pr)).glob("r*/verdict.md"))
     except OSError:
@@ -3867,10 +3875,10 @@ def audit_fail_from_last_message(outdir, pr, head, base):
             previous = verdict_path.read_text(errors="replace").strip()
         except OSError:
             return None
+        copied = copied_findings(previous)
         previous = re.sub(r"(?m)^((?:head|base) )[0-9a-f]{40}$", r"\1<sha>", unquote(previous))
-        previous_locations = finding_locations(previous)
         if (len(previous.splitlines()) >= 4
-                and (previous in quoted or previous_locations and current_locations <= previous_locations)):
+                and (previous in quoted or copied)):
             return None
     try:
         earlier_transcripts = sorted((WORK / "prs" / str(pr)).glob("r*/out.jsonl"))
@@ -3897,9 +3905,9 @@ def audit_fail_from_last_message(outdir, pr, head, base):
             blocks = [item["text"] for item in content
                       if isinstance(item, dict) and item.get("type") == "text" and isinstance(item.get("text"), str)]
             previous = "\n".join(blocks).strip()
-            prior_locations = finding_locations(previous)
+            copied = copied_findings(previous)
             previous = re.sub(r"(?m)^((?:head|base) )[0-9a-f]{40}$", r"\1<sha>", unquote(previous))
-            if prior_locations and (previous in quoted or current_locations <= prior_locations):
+            if previous in quoted or copied:
                 return None
     return message
 
