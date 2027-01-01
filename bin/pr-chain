@@ -3780,10 +3780,9 @@ def audit_fail_from_last_message(outdir, pr, head, base):
         return None
     index = 0
     while index < len(commands):
-        command = re.fullmatch(r"- `[^`]+`(?: (?:—|->|→|:) (.+))?", commands[index])
-        if command and command.group(1):
+        if re.fullmatch(r"- .+ (?:—|->|→|:) .+", commands[index]):
             index += 1
-        elif (command and index + 1 < len(commands)
+        elif (re.fullmatch(r"- .+", commands[index]) and index + 1 < len(commands)
               and re.fullmatch(r"  \S.*", commands[index + 1])):
             index += 2
         else:
