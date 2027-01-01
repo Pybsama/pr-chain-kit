@@ -139,6 +139,16 @@ class AuditLastMessage(unittest.TestCase):
         self.assertIsNone(result)
         self.assertFalse(verdict_path.exists())
 
+    def test_message_that_edits_commands_in_an_earlier_transcript_stays_no_verdict(self):
+        old_review = complete_fail()
+        earlier = self.pc.WORK / "prs" / str(PR) / "r1-gate.old" / "out.jsonl"
+        earlier.parent.mkdir(parents=True, exist_ok=True)
+        earlier.write_text(json.dumps(assistant(old_review)) + "\n", encoding="utf-8")
+        current_review = old_review.replace("- focused audit\nNot read", "- refreshed audit\nNot read")
+        result, verdict_path, _head = self.audit([assistant(current_review)])
+        self.assertIsNone(result)
+        self.assertFalse(verdict_path.exists())
+
     def test_message_that_updates_base_in_an_earlier_transcript_stays_no_verdict(self):
         old_review = complete_fail().replace(f"base {BASE}", f"base {OTHER_BASE}")
         earlier = self.pc.WORK / "prs" / str(PR) / "r1-gate.old" / "out.jsonl"
