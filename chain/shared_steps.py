@@ -1659,7 +1659,7 @@ def _person_park(ctx, number, snapshot):
             return str(_record_value(snapshot, "park_reason") or ""), float("inf")
         if type(wake_ms) is not int or wake_ms < 1:
             return str(_record_value(snapshot, "park_reason") or ""), float("inf")
-        # Keep the commit timestamp as the boundary; the issue timeline reports whole seconds.
+        # Keep the commit timestamp as the boundary; compare label events at their available precision.
     return str(_record_value(snapshot, "park_reason") or ""), wake_ms / 1000
 
 
