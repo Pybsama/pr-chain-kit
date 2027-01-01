@@ -17,6 +17,7 @@ OTHER_HEAD = "c" * 40
 BASE = "b" * 40
 OTHER_BASE = "d" * 40
 PR = 915
+ACCEPT_ITEMS = ["exact-head recovery"]
 
 
 def assistant(text):
@@ -72,8 +73,12 @@ class AuditLastMessage(unittest.TestCase):
         self.logs = []
         pc.log = self.logs.append
 
-    def audit(self, messages):
+    def audit(self, messages, accept_items=None):
         def run_agent(_role, _model, _brief, _cwd, outdir, _pr):
+            if accept_items is not None:
+                accepts = pathlib.Path(outdir) / "probes" / "accept.md"
+                accepts.parent.mkdir(parents=True, exist_ok=True)
+                accepts.write_text("".join(f"- {item}\n" for item in accept_items), encoding="utf-8")
             output = pathlib.Path(outdir) / "out.jsonl"
             output.write_text("".join(json.dumps(record) + "\n" for record in messages), encoding="utf-8")
             return {"rc": 0}
@@ -84,7 +89,8 @@ class AuditLastMessage(unittest.TestCase):
 
     def test_complete_fail_in_last_message_is_saved_and_logged(self):
         text = complete_fail()
-        result, verdict_path, head = self.audit([assistant("I finished checking the files."), assistant(text)])
+        result, verdict_path, head = self.audit(
+            [assistant("I finished checking the files."), assistant(text)], accept_items=ACCEPT_ITEMS)
         self.assertEqual((result, head), ("FAIL", HEAD))
         self.assertEqual(verdict_path.read_text(encoding="utf-8").strip(), text)
         self.assertTrue(any("out.jsonl" in line for line in self.logs), self.logs)
@@ -96,7 +102,7 @@ class AuditLastMessage(unittest.TestCase):
             "Commands:",
             "Optional check decisions:\n- `optional-check` — unrelated: it did not run on this change.\nCommands:",
         )
-        result, verdict_path, head = self.audit([assistant(text)])
+        result, verdict_path, head = self.audit([assistant(text)], accept_items=ACCEPT_ITEMS)
         self.assertEqual((result, head), ("FAIL", HEAD))
         self.assertEqual(verdict_path.read_text(encoding="utf-8").strip(), text)
 
@@ -152,6 +158,18 @@ class AuditLastMessage(unittest.TestCase):
         self.assertIsNone(result)
         self.assertFalse(verdict_path.exists())
 
+    def test_missing_accept_item_stays_no_verdict(self):
+        requested = [
+            "exact-head recovery",
+            "PASS recovery rejection",
+            "wrong-head, wrong-base, partial, and copied report rejection",
+            "recovery provenance logging",
+            "accepted and rejected regression coverage",
+        ]
+        result, verdict_path, _head = self.audit([assistant(complete_fail())], accept_items=requested)
+        self.assertIsNone(result)
+        self.assertFalse(verdict_path.exists())
+
     def test_finding_without_trigger_and_command_stays_no_verdict(self):
         text = (f"FAIL\nhead {HEAD}\nbase {BASE}\nAccepts:\n- issue criteria checked\nCommands:\n"
                 "- focused audit: completed\nNot read: none\nFindings:\n"
@@ -196,7 +214,7 @@ class AuditLastMessage(unittest.TestCase):
         new_finding = "- P2 bin/pr-chain:4444 - retry log is stale - second state observed - fresh audit"
         fresh_review = old_review.replace("Commands:\n- focused audit", "Commands:\n- refreshed retry audit").replace(
             "Follow-up: none", new_finding + "\nFollow-up: none")
-        result, verdict_path, head = self.audit([assistant(fresh_review)])
+        result, verdict_path, head = self.audit([assistant(fresh_review)], accept_items=ACCEPT_ITEMS)
         self.assertEqual((result, head), ("FAIL", HEAD))
         self.assertEqual(verdict_path.read_text(encoding="utf-8").strip(), fresh_review)
 
@@ -209,7 +227,7 @@ class AuditLastMessage(unittest.TestCase):
             "bin/pr-chain:4232 - audit failure is lost",
             "bin/pr-chain:4600 - retry status is overwritten",
         )
-        result, verdict_path, head = self.audit([assistant(fresh_review)])
+        result, verdict_path, head = self.audit([assistant(fresh_review)], accept_items=ACCEPT_ITEMS)
         self.assertEqual((result, head), ("FAIL", HEAD))
         self.assertEqual(verdict_path.read_text(encoding="utf-8").strip(), fresh_review)
 
@@ -221,7 +239,7 @@ class AuditLastMessage(unittest.TestCase):
         old_finding = "- P1 bin/pr-chain:4232 - audit failure is lost - verdict file is missing - focused audit"
         new_finding = "- P2 bin/pr-chain:4232 - retry counter is stale - optional check timed out twice - rerun the workflow"
         fresh_review = old_review.replace(old_finding, new_finding)
-        result, verdict_path, head = self.audit([assistant(fresh_review)])
+        result, verdict_path, head = self.audit([assistant(fresh_review)], accept_items=ACCEPT_ITEMS)
         self.assertEqual((result, head), ("FAIL", HEAD))
         self.assertEqual(verdict_path.read_text(encoding="utf-8").strip(), fresh_review)
 
