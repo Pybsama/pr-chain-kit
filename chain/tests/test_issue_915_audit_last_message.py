@@ -190,6 +190,19 @@ class AuditLastMessage(unittest.TestCase):
         self.assertEqual((result, head), ("FAIL", HEAD))
         self.assertEqual(verdict_path.read_text(encoding="utf-8").strip(), fresh_review)
 
+    def test_fresh_finding_in_same_file_at_another_line_is_recovered(self):
+        old_review = complete_fail()
+        earlier = self.pc.WORK / "prs" / str(PR) / "r1-gate.old" / "out.jsonl"
+        earlier.parent.mkdir(parents=True, exist_ok=True)
+        earlier.write_text(json.dumps(assistant(old_review)) + "\n", encoding="utf-8")
+        fresh_review = old_review.replace(
+            "bin/pr-chain:4232 - audit failure is lost",
+            "bin/pr-chain:4600 - retry status is overwritten",
+        )
+        result, verdict_path, head = self.audit([assistant(fresh_review)])
+        self.assertEqual((result, head), ("FAIL", HEAD))
+        self.assertEqual(verdict_path.read_text(encoding="utf-8").strip(), fresh_review)
+
     def test_message_that_edits_commands_in_an_earlier_transcript_stays_no_verdict(self):
         old_review = complete_fail()
         earlier = self.pc.WORK / "prs" / str(PR) / "r1-gate.old" / "out.jsonl"
