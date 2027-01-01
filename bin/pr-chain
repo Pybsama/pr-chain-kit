@@ -3789,9 +3789,12 @@ def audit_fail_from_last_message(outdir, pr, head, base, accepts_path=None):
         for line in requested_lines:
             if not line.strip():
                 continue
-            if not line.startswith("- ") or not line[2:].strip():
+            item = line.strip()
+            if item.startswith("- "):
+                item = item[2:].strip()
+            if not item:
                 return None
-            requested.append(re.sub(r"\s+", " ", line[2:]).strip().casefold())
+            requested.append(re.sub(r"\s+", " ", item).strip().casefold())
         reported = []
         for line in accepts:
             match = re.fullmatch(r"- (.+) - (?:met by .+:\d+ - proven by .+|NOT MET)", line)
