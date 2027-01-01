@@ -149,6 +149,16 @@ class AuditLastMessage(unittest.TestCase):
         self.assertIsNone(result)
         self.assertFalse(verdict_path.exists())
 
+    def test_message_that_updates_base_in_an_earlier_verdict_stays_no_verdict(self):
+        old_review = complete_fail().replace(f"base {BASE}", f"base {OTHER_BASE}")
+        earlier = self.pc.WORK / "prs" / str(PR) / "r1-gate.old" / "verdict.md"
+        earlier.parent.mkdir(parents=True, exist_ok=True)
+        earlier.write_text(old_review, encoding="utf-8")
+        current_review = old_review.replace(f"base {OTHER_BASE}", f"base {BASE}")
+        result, verdict_path, _head = self.audit([assistant(current_review)])
+        self.assertIsNone(result)
+        self.assertFalse(verdict_path.exists())
+
     def test_message_that_indents_an_earlier_review_stays_no_verdict(self):
         old_review = complete_fail()
         earlier = self.pc.WORK / "prs" / str(PR) / "r1-review" / "verdict.md"
