@@ -259,6 +259,7 @@ When a `fix`, `ui_fix`, `land_fix` or `redesign` agent cannot start, the chain r
 
 When a cached PR list does not show `chain/needs-person`, the picker checks the current label before releasing a parked PR. If that read fails, the PR stays parked until a later check succeeds.
 In shared mode, the park is stored on the shared claim as well, so a host without local PR state keeps the PR parked until a person releases it.
+The timeline's fractional timestamp is preserved, so a removal later in the same second as the park releases it.
 `pick --all` names the `chain/needs-person` label when it is still holding a parked PR.
 The chain leaves the PR's `chain/needs-person` label under a person's control. After a person removes it and the PR advances, the next stage also removes the stale copy from linked issues.
 
