@@ -3804,7 +3804,7 @@ def audit_fail_from_last_message(outdir, pr, head, base):
         previous_findings = fail_findings(previous)
         if (len(previous.splitlines()) >= 4
                 and (previous in quoted or previous_findings
-                     and all(line in current_findings for line in previous_findings))):
+                     and set(previous_findings) == current_findings)):
             return None
     try:
         earlier_transcripts = sorted((WORK / "prs" / str(pr)).glob("r*/out.jsonl"))
@@ -3834,7 +3834,7 @@ def audit_fail_from_last_message(outdir, pr, head, base):
             prior_findings = fail_findings(previous)
             previous = re.sub(r"(?m)^((?:head|base) )[0-9a-f]{40}$", r"\1<sha>", unquote(previous))
             if (prior_findings
-                    and (previous in quoted or all(line in current_findings for line in prior_findings))):
+                    and (previous in quoted or set(prior_findings) == current_findings)):
                 return None
     return message
 
