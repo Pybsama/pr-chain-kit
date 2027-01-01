@@ -3759,20 +3759,67 @@ def audit_fail_from_last_message(outdir, pr, head, base):
         elif len(matches) != 1:
             return None
         section_positions[section] = matches[0]
-    ordered_sections = list(section_positions.items())
     ordered_positions = list(section_positions.values())
     if ordered_positions != sorted(ordered_positions):
         return None
-    for index, (section, start) in enumerate(ordered_sections):
-        end = ordered_sections[index + 1][1] if index + 1 < len(ordered_sections) else len(lines) - 1
+
+    def section_content(section):
+        start = section_positions[section]
+        later = [position for position in ordered_positions if position > start]
+        end = min(later) if later else len(lines) - 1
         inline_content = lines[start].partition(":")[2].strip()
-        content_lines = ([inline_content] if inline_content else []) + lines[start + 1:end]
-        if section != "Optional check decisions:" and not any(line.strip() for line in content_lines):
+        return ([inline_content] if inline_content else []) + [line for line in lines[start + 1:end] if line.strip()]
+
+    finding_pattern = r"- P[0-3] .+:\d+ - .+ - .+ - .+"
+    accepts = section_content("Accepts:")
+    if not accepts or any(not (line == "NOT MET" or re.fullmatch(
+            r"- .+ - (?:met by .+:\d+ - proven by .+|NOT MET)", line)) for line in accepts):
+        return None
+    commands = section_content("Commands:")
+    if not commands:
+        return None
+    index = 0
+    while index < len(commands):
+        command = re.fullmatch(r"- `[^`]+`(?: (?:—|->|→|:) (.+))?", commands[index])
+        if command and command.group(1):
+            index += 1
+        elif (command and index + 1 < len(commands)
+              and re.fullmatch(r"  \S.*", commands[index + 1])):
+            index += 2
+        else:
             return None
+    if not section_content("Not read:"):
+        return None
+    if "Optional check decisions:" in section_positions:
+        decisions = section_content("Optional check decisions:")
+        if not decisions:
+            return None
+        if [line.casefold() for line in decisions] != ["none"] and any(
+                not re.fullmatch(r"- .+ — (?:caused by this pull request|caused by this PR|"
+                                 r"also red on the base for another reason|unrelated): .{3,}", line, re.IGNORECASE)
+                for line in decisions):
+            return None
+    if "Earlier findings:" in section_positions:
+        earlier_notes = section_content("Earlier findings:")
+        if not earlier_notes:
+            return None
+        if earlier_notes != ["none"] and any(not line.startswith("void: ") for line in earlier_notes):
+            return None
+    followups = section_content("Follow-up:")
+    if not followups:
+        return None
+    if [line.casefold() for line in followups] != ["none"]:
+        index = 0
+        while index < len(followups):
+            if not re.fullmatch(finding_pattern, followups[index]):
+                return None
+            index += 1
+            if index >= len(followups) or not re.fullmatch(r"  (?:Repro: .+|Dup: #\d+)", followups[index]):
+                return None
+            index += 1
     findings = section_positions["Findings:"]
     followup = section_positions["Follow-up:"]
     finding_lines = [line for line in lines[findings + 1:followup] if line.strip()]
-    finding_pattern = r"- P[0-3] .+:\d+ - .+ - .+ - .+"
     if not 1 <= len(finding_lines) <= 5 or any(not re.fullmatch(finding_pattern, line) for line in finding_lines):
         return None
 
@@ -3794,11 +3841,23 @@ def audit_fail_from_last_message(outdir, pr, head, base):
             start = lines.index("Findings:")
         except ValueError:
             return []
-        return [line for line in lines[start + 1:]
-                if not line.startswith("Follow-up:") and re.match(r"^- P[0-3] .+:\d+ - .+", line)]
+        try:
+            end = lines.index("Follow-up:", start + 1)
+        except ValueError:
+            end = len(lines)
+        return [line for line in lines[start + 1:end] if re.match(r"^- P[0-3] .+:\d+ - .+", line)]
+
+    def finding_paths(text):
+        paths = set()
+        for line in fail_findings(text):
+            match = re.match(r"^- P[0-3] (.+):\d+ - ", line)
+            if match:
+                paths.add(match.group(1))
+        return paths
 
     quoted = re.sub(r"(?m)^((?:head|base) )[0-9a-f]{40}$", r"\1<sha>", unquote(message))
-    current_findings = set(fail_findings(message))
+    current_finding_lines = fail_findings(message)
+    current_paths = finding_paths(message)
     try:
         earlier = sorted((WORK / "prs" / str(pr)).glob("r*/verdict.md"))
     except OSError:
@@ -3812,9 +3871,11 @@ def audit_fail_from_last_message(outdir, pr, head, base):
             return None
         previous = re.sub(r"(?m)^((?:head|base) )[0-9a-f]{40}$", r"\1<sha>", unquote(previous))
         previous_findings = fail_findings(previous)
+        previous_paths = finding_paths(previous)
         if (len(previous.splitlines()) >= 4
                 and (previous in quoted or previous_findings
-                     and set(previous_findings) == current_findings)):
+                     and current_paths <= previous_paths
+                     and len(current_finding_lines) <= len(previous_findings))):
             return None
     try:
         earlier_transcripts = sorted((WORK / "prs" / str(pr)).glob("r*/out.jsonl"))
@@ -3842,9 +3903,11 @@ def audit_fail_from_last_message(outdir, pr, head, base):
                       if isinstance(item, dict) and item.get("type") == "text" and isinstance(item.get("text"), str)]
             previous = "\n".join(blocks).strip()
             prior_findings = fail_findings(previous)
+            prior_paths = finding_paths(previous)
             previous = re.sub(r"(?m)^((?:head|base) )[0-9a-f]{40}$", r"\1<sha>", unquote(previous))
-            if (prior_findings
-                    and (previous in quoted or set(prior_findings) == current_findings)):
+            if (prior_findings and (previous in quoted
+                                    or current_paths <= prior_paths
+                                    and len(current_finding_lines) <= len(prior_findings))):
                 return None
     return message
 
