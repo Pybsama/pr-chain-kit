@@ -4237,6 +4237,18 @@ def judged_by_current_rules(vp):
     return vp.stat().st_mtime >= max(f.stat().st_mtime for f in files)
 
 
+def judged_current_text(d, info):
+    """True unless the saved review snapshot shows another PR title or body than GitHub has now (#1288)."""
+    brief, body = d / "brief.md", d / "pr.md"
+    if not (brief.exists() and body.exists()):
+        return False  # a missing snapshot cannot prove that the saved FAIL judged current text
+    title = f"GitHub title (a separate field, not part of the body): {info['title']}\n"
+    try:
+        return title.encode() in brief.read_bytes() and body.read_bytes() == public_pr_body(info).encode()
+    except OSError:
+        return False  # an unreadable snapshot cannot prove that the saved FAIL judged current text
+
+
 def public_pr_body(info):
     """Return only the GitHub body; title and author are separate metadata fields."""
     return info.get("body") or ""
@@ -4594,8 +4606,13 @@ def review(pr, rnd, kind, model, post, old=None, extra="", fix_too=False):
         # A FAIL written before the newest prompt or field-guide edit is judged again: the rules it was judged by have changed
         # (#1055, 11-16: a stale test count was a P2 FAIL, the guide made it P3, and the old FAIL was replayed six times).
         proof_ok = not read_only or DRY or has_readonly_proof(d, head)
-        if v and proof_ok and (v != "FAIL" or DRY or judged_by_current_rules(vp)):
-            return v, vp, head
+        if v and proof_ok:
+            if v != "FAIL" or DRY:
+                return v, vp, head
+            if not judged_current_text(d, info):
+                log(f"#{pr} r{rnd}-{kind}: the PR title or body changed after this FAIL, or its saved text snapshot is missing; reviewing again")
+            elif judged_by_current_rules(vp):
+                return v, vp, head
     if d.exists() and not DRY:
         retire_wt(d)
         d.rename(d.with_name(d.name + f".old{int(time.time())}"))
