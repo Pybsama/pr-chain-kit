@@ -18,7 +18,7 @@ def run_lock(work, kind, number, *, allow_unlocked_read=False):
     """Yield True when locked, False when activity is readable without the lock, or None when it cannot be inspected."""
     path = work / "active-runs"
     try:
-        path.mkdir(exist_ok=True)
+        path.mkdir(parents=True, exist_ok=True)
     except FileExistsError:
         if not path.is_dir():
             yield None
