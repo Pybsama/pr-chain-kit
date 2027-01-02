@@ -50,13 +50,16 @@ Show what was detected and ask, one at a time, only what is missing or a real ch
    `seen_checks`. If the repository has no CI at all, step 5 adds it first; the chain waits on these checks.
 3. **Landing:** `pr` (merge one at a time, the recommendation for a first setup) or `batch`.
 
+If a check name contains a comma, pass the selected checks as a JSON array, for example
+`--checks '["tests (runner, 3.14)"]'`. Plain comma-separated input splits that check into two.
+
 Leave screenshot review off for now (`--ui off`): it needs a script that starts their app.
 
 ## 4. Write the configuration
 
 ```bash
-pr-chain init --dry-run --yes --approver ACCOUNT --checks NAMES --landing pr --ui off
-pr-chain init --yes --approver ACCOUNT --checks NAMES --landing pr --ui off
+pr-chain init --dry-run --yes --approver ACCOUNT --checks '["CHECK NAME"]' --landing pr --ui off
+pr-chain init --yes --approver ACCOUNT --checks '["CHECK NAME"]' --landing pr --ui off
 pr-chain validate-config CONFIG
 ```
 
