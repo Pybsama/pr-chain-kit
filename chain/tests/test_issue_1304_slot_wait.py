@@ -1,6 +1,8 @@
 """Waiting for the host's check slot does not use up the fold's time limit (#1304)."""
 import fcntl
 import importlib
+import importlib.machinery
+import importlib.util
 import os
 import signal
 import subprocess
@@ -10,6 +12,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -36,6 +39,26 @@ class SlotWait(unittest.TestCase):
         self.addCleanup(self.end, process)
         return process
 
+    def wrapper(self, env, limit, wait_limit):
+        root = Path(__file__).resolve().parents[2]
+        loader = importlib.machinery.SourceFileLoader("prchain_slot_wait_test", str(root / "bin/pr-chain"))
+        pc = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        with patch.dict(os.environ, env):
+            loader.exec_module(pc)
+        pc.fold_timeout = lambda: limit
+        pc.CHECK_SLOT_WAIT = wait_limit
+        pc.FOLD_LOCKS = self.tmp / "fold-locks"
+        pc.FOLD_LOCKS.mkdir()
+        pc.fetch = lambda _info: "main"
+        pc.branch_head = lambda _info: "head"
+        pc.needs_main = lambda _head, _main: True
+        pc.fold_worktree = lambda _pr: Path(env["KIT_TRAIN"])
+        pc.heal_train = lambda _train: None
+        pc.pr_info = lambda _pr: {"headRefOid": "head"}
+        pc.ledger = lambda **_kwargs: None
+        pc.record_fold_flakes = lambda *_args: None
+        return pc
+
     @staticmethod
     def end(process):
         if process.poll() is None:
@@ -58,6 +81,59 @@ class SlotWait(unittest.TestCase):
             self.assertIsNone(waiting.poll(), "the fold ended while it was waiting")
         out, err = waiting.communicate(timeout=PATIENCE)
         self.assertEqual(waiting.returncode, 0, out + err)
+
+    def test_accumulated_slot_wait_stops_at_its_own_limit(self):
+        slot_wait_limit, fold_limit = 0.25, 30
+        _argv, env = slots._fold_repo(self.tmp, "wait-cap", PASS, fold_limit, self.slots)
+        pc = self.wrapper(env, fold_limit, slot_wait_limit)
+        state, waiting = {}, threading.Event()
+
+        def observed_spawn(cmd, env=None, cwd=None, timeout=300, input=None):
+            process = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.PIPE if input is not None else None,
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+            state.update(process=process, timeout=timeout)
+            output, errors = [], []
+
+            def read_stdout():
+                for line in process.stdout:
+                    output.append(line)
+                    if "waiting for host check slot" in line:
+                        waiting.set()
+
+            out_thread = threading.Thread(target=read_stdout, daemon=True)
+            err_thread = threading.Thread(target=lambda: errors.append(process.stderr.read()), daemon=True)
+            out_thread.start()
+            err_thread.start()
+            process.wait(timeout=timeout)
+            out_thread.join()
+            err_thread.join()
+            return subprocess.CompletedProcess(cmd, process.returncode, "".join(output), "".join(errors))
+
+        pc._spawn = observed_spawn
+        result = {}
+
+        def run_fold():
+            try:
+                result["value"] = pc.fold(496, {"number": 496, "headRefOid": "head", "isCrossRepository": False})
+            except RuntimeError as exc:
+                result["error"] = exc
+
+        with patch.dict(os.environ, env):
+            with open(self.slots / "slot-1.lock", "a") as holder:
+                fcntl.flock(holder, fcntl.LOCK_EX)
+                worker = threading.Thread(target=run_fold)
+                worker.start()
+                try:
+                    self.assertTrue(waiting.wait(20), "fold did not reach the held slot")
+                    time.sleep(slot_wait_limit + 0.25)
+                    self.assertEqual(state["timeout"], fold_limit + slot_wait_limit)
+                    self.assertIsNotNone(state["process"].poll(),
+                                         f"wrapper left fold waiting beyond the {slot_wait_limit}s cap")
+                finally:
+                    fcntl.flock(holder, fcntl.LOCK_UN)
+                worker.join(timeout=20)
+        self.assertFalse(worker.is_alive(), "fold wrapper did not finish after its slot was released")
+        self.assertIn("error", result, result)
 
     def test_the_limit_still_stops_a_check_that_hangs_and_leaves_nothing_running(self):
         started = self.tmp / "started"
