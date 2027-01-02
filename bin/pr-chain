@@ -6366,11 +6366,14 @@ def preflight_issue(n, a, directory, main, *, model_role="review"):
     )
 
 
-def worktree_untouched(path, base):
-    """Whether this folder still is exactly `base`: no commit on it, no changed or new file. False when it is no worktree."""
-    return (path / ".git").exists() and (
-        sh("git", "-C", str(path), "rev-parse", "HEAD", check=True).stdout.strip() == base
-        and not sh("git", "-C", str(path), "status", "--porcelain", "--ignored", check=True).stdout.strip())
+def worktree_untouched(path, base, main):
+    """Whether this folder holds no work: no commit beyond `base` or `main`, no changed or new file. False when it is no
+    worktree."""
+    if not (path / ".git").exists():
+        return False
+    head = sh("git", "-C", str(path), "rev-parse", "HEAD", check=True).stdout.strip()
+    return (head == base or not sh("git", "-C", str(path), "merge-base", "--is-ancestor", head, main).returncode) and not sh(
+        "git", "-C", str(path), "status", "--porcelain", "--ignored", check=True).stdout.strip()
 
 
 def build_issue(n, a, *, restore_worktree=None, restore_state=None):
@@ -6412,7 +6415,10 @@ def build_issue(n, a, *, restore_worktree=None, restore_state=None):
     owned_ref = str(getattr(owner.snapshot.record, "owned_branch_ref", None) or "")
     remote_branch = sh("git", "-C", str(CHECKOUT), "ls-remote", "--heads", "origin",
                        owned_ref.removeprefix("refs/heads/")).stdout.strip() if owned_ref else ""
-    if main != remote_main and not remote_branch and (restored_path is None or worktree_untouched(restored_path, main)):
+    # A postponed try leaves a folder from its own main beside the base of an earlier try, or no base (#1314).
+    stands_on = main if restored_path is None else sh("git", "-C", str(restored_path), "rev-parse", "HEAD").stdout.strip()
+    if {main, stands_on} != {remote_main} and not remote_branch and (
+            restored_path is None or worktree_untouched(restored_path, main, remote_main)):
         # Nothing was built on the saved base, so nothing ties the build to it. Kept, it made every later try fail (#840).
         if restored_path is not None:
             drop_wt(restored_path)
@@ -6490,7 +6496,7 @@ def build_issue(n, a, *, restore_worktree=None, restore_state=None):
         issue_set(n, budget=selected)
         if not state_existed and not ledger_existed:
             ledger(stage="budget-plan", pr=f"i{n}")
-    restored_work = restored_path is not None and not worktree_untouched(wt, main)
+    restored_work = restored_path is not None and not worktree_untouched(wt, main, remote_main)
     preflight_settings = (config.SHARED_CONFIG.get("workflow", {}).get("nodes", {})
                           .get("shared_build", {}).get("settings", {}).get("preflight", {}))
     if not restored_work and preflight_settings.get("enabled", True):
