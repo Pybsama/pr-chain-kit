@@ -51,6 +51,7 @@ def main():
         "pr-chain run NUMBER --dry-run",
     ):
         assert step in skill, f"the setup workflow lost {step!r}"
+    assert "If a check name contains a comma, pass the selected checks as a JSON array" in skill
     readme = (ROOT / "README.md").read_text()
     assert "/plugin install pr-chain --marketplace maarco/pr-chain-kit" in readme
     assert (
