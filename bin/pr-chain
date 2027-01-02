@@ -3673,7 +3673,7 @@ def fold_resource_error(output):
         r"|(?:E[ \t]+)?(?:OSError|IOError):[ \t]*\[Errno (?:28|122)\][^\n]*)$", output))
 
 
-CHECK_SLOT_WAIT = 7200  # seconds that a fold may wait for the host's check slot on top of its own limit (#1304)
+CHECK_SLOT_WAIT = 7200  # accumulated seconds a fold may wait for the host's check slot (#1304)
 
 
 def fold_timeout():
@@ -3764,7 +3764,8 @@ def fold(pr, info, *, force=False):
         fcntl.flock(lk, fcntl.LOCK_EX)
         heal_train(train)
         limit = fold_timeout()
-        env = dict(os.environ, KIT_TRAIN=str(train), PR_CHAIN_FOLD_LIMIT=str(limit))
+        env = dict(os.environ, KIT_TRAIN=str(train), PR_CHAIN_FOLD_LIMIT=str(limit),
+                   PR_CHAIN_FOLD_SLOT_WAIT_LIMIT=str(CHECK_SLOT_WAIT))
         p = sh(sys.executable, str(ROOT / "agent-kit" / "land" / "fold.py"), str(pr), "--push",
                timeout=limit + CHECK_SLOT_WAIT, env=env)
         if p.returncode == 0:
