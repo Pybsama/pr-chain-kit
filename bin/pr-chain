@@ -4017,11 +4017,13 @@ def pr_body_guidance(info, d):
 def post_pr_text(pr, d):
     """Apply the title and body a worker wrote for the PR. True when something was sent."""
     sent = False
+    failed = False
     nb, nt = d / "new-pr-body.md", d / "new-pr-title.md"
     if nb.exists():
         e = sh("gh", "pr", "edit", str(pr), "-R", REPO, "--body-file", str(nb))
         ledger(pr=pr, stage="pr-body", rc=e.returncode, tail=(e.stderr or e.stdout)[-160:])
         sent = True
+        failed = failed or e.returncode != 0
     if nt.exists():
         title = next((line.strip() for line in nt.read_text().splitlines() if line.strip()), "")
         title = scrub(title, limit=False).strip()[:256]  # 256 is GitHub's own title limit
@@ -4031,7 +4033,8 @@ def post_pr_text(pr, d):
             e = sh("gh", "pr", "edit", str(pr), "-R", REPO, "--title", title)
             ledger(pr=pr, stage="pr-title", rc=e.returncode, tail=(e.stderr or e.stdout)[-160:])
             sent = True
-    return sent
+            failed = failed or e.returncode != 0
+    return sent and not failed
 
 
 def classify_dependency_pr(info):
