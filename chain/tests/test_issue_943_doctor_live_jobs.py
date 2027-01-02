@@ -14,6 +14,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -271,6 +272,23 @@ except OSError:
         self.assertEqual(self.status(), "STOPPED")
         self.assertFalse(self.folder.exists())
         self.assertEqual([r["pr"] for r in rows if r["kind"] == "dead-chain"], [PR])
+
+    def test_a_report_changes_nothing_for_a_job_that_died(self):
+        before = (self.stage.parent / "STATE.json").read_bytes()
+        github = SimpleNamespace(prs=lambda **_kwargs: [{"number": PR, "labels": []}])
+        with patch.object(pc, "gh_client", return_value=github):
+            rows = pc.doctor(report_only=True)
+        self.assertEqual([(row["kind"], row["action"]) for row in rows if row.get("pr") == PR],
+                         [("dead-chain", "not changed (report only)")])
+        self.assertEqual((self.stage.parent / "STATE.json").read_bytes(), before)
+        self.assertFalse((self.work / "active-runs").exists())
+        self.assertTrue(self.folder.exists())
+
+    def test_a_job_registers_in_a_work_folder_that_does_not_exist_yet(self):
+        work = self.work.parent / "first-run" / "work"
+        with shared_activity.Activity(work) as activity:
+            activity.update(SimpleNamespace(kind="pr", number=PR, generation="g"), "review")
+            self.assertEqual([run["number"] for run in shared_activity.live_runs(work, strict=True)], [PR])
 
     def test_a_job_on_another_number_does_not_count(self):
         self.job(number=PR + 1)
