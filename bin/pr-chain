@@ -3673,8 +3673,12 @@ def fold_resource_error(output):
         r"|(?:E[ \t]+)?(?:OSError|IOError):[ \t]*\[Errno (?:28|122)\][^\n]*)$", output))
 
 
+CHECK_SLOT_WAIT = 7200  # seconds that a fold may wait for the host's check slot on top of its own limit (#1304)
+
+
 def fold_timeout():
-    """Outer timeout for fold.py: never cut short configured [[merge_checks]] timeouts plus git overhead."""
+    """Limit for fold.py's own work: never cut short configured [[merge_checks]] timeouts plus git overhead. fold.py keeps
+    this clock itself, because only it knows how long it waited for a check slot."""
     checks = getattr(CFG, "merge_checks", None) or []
     if not checks:
         return 900
@@ -3759,9 +3763,10 @@ def fold(pr, info, *, force=False):
     with open(lock, "a") as lk:  # this PR's worktree only; fold.py's host check slots limit the checks (#496, #779)
         fcntl.flock(lk, fcntl.LOCK_EX)
         heal_train(train)
-        env = dict(os.environ, KIT_TRAIN=str(train))
+        limit = fold_timeout()
+        env = dict(os.environ, KIT_TRAIN=str(train), PR_CHAIN_FOLD_LIMIT=str(limit))
         p = sh(sys.executable, str(ROOT / "agent-kit" / "land" / "fold.py"), str(pr), "--push",
-               timeout=fold_timeout(), env=env)
+               timeout=limit + CHECK_SLOT_WAIT, env=env)
         if p.returncode == 0:
             record_fold_flakes(pr, p.stdout)
     ledger(pr=pr, stage="fold", rc=p.returncode, tail=(p.stdout + p.stderr)[-300:])

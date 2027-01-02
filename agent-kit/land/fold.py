@@ -9,7 +9,7 @@ Changelog-only conflicts are resolved with the sibling changelog_merge.py. When 
 scripts/changelog.py (the changes/ entry files), a PR's own new CHANGELOG bullets then move into changes/<issue>.<section>.md in a separate commit
 and both changelog copies go back to the base branch's text; anything but pure new entries stops for a hand move.
 Exit 0 = pushed (or checks passed without --push), 2 = conflict, 3 = checks failed, 1 = anything else.
-Reads: KIT_REPO, KIT_TRAIN, KIT_PYTHON, PR_CHAIN_CHECK_SLOTS, PR_CHAIN_CHECK_SLOT_DIR.
+Reads: KIT_REPO, KIT_TRAIN, KIT_PYTHON, PR_CHAIN_CHECK_SLOTS, PR_CHAIN_CHECK_SLOT_DIR, PR_CHAIN_FOLD_LIMIT.
 """
 import fcntl
 import fnmatch
@@ -17,6 +17,7 @@ import json
 import os
 import pathlib
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -35,6 +36,18 @@ R = kit.REPO
 WT = kit.TRAIN
 PY = kit.PYTHON
 pr, push = sys.argv[1], "--push" in sys.argv
+LIMIT = float(os.environ.get("PR_CHAIN_FOLD_LIMIT") or 0)  # seconds; bin/pr-chain sets it. Waiting for a check slot is free (#1304)
+
+
+def out_of_time(*_):
+    sys.stdout.flush()
+    print(f"fold.py: timed out after {LIMIT:g} s", file=sys.stderr, flush=True)
+    os.killpg(0, signal.SIGKILL)  # bin/pr-chain gives this process a group of its own: no check stays behind
+
+
+if LIMIT:
+    signal.signal(signal.SIGALRM, out_of_time)
+    signal.setitimer(signal.ITIMER_REAL, LIMIT)
 
 
 def run(*cmd, check=True, merge_output=False, **kw):
@@ -95,6 +108,7 @@ def host_check_slot(name):
     flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
     acquired = None
     waiting = False
+    left = signal.setitimer(signal.ITIMER_REAL, 0)[0]  # the clock stands still until the slot is there
     while acquired is None:
         for number in range(1, slots + 1):
             path = directory / f"slot-{number}.lock"
@@ -118,6 +132,8 @@ def host_check_slot(name):
                 waiting = True
             time.sleep(0.1)
     fd, number = acquired
+    if left:
+        signal.setitimer(signal.ITIMER_REAL, left)
     if waiting or number > 1:
         print(f"{name}: acquired host check slot {number}/{slots}", flush=True)
     try:
@@ -125,6 +141,7 @@ def host_check_slot(name):
     finally:
         fcntl.flock(fd, fcntl.LOCK_UN)
         os.close(fd)
+        time.sleep(0.25)  # others ask every 0.1 s; without this pause the next test file here would nearly always win
 
 
 def check_env():
