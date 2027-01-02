@@ -2675,9 +2675,9 @@ def _shared_output_allowlist(role, changed, *, report_only=False):
     elif role == "escalate":
         allowed = {"decision.md"}
     elif role in ("fix", "review-fix", "redesign"):
-        allowed = {"fix-report.md", "new-pr-body.md", "verdict.md"}
+        allowed = {"fix-report.md", "new-pr-body.md", "new-pr-title.md", "verdict.md"}
     elif role in ("review", "gate", "addendum"):
-        allowed = {"verdict.md", "new-pr-body.md", "decision.json"}
+        allowed = {"verdict.md", "new-pr-body.md", "new-pr-title.md", "decision.json"}
     elif role == "ui":
         allowed = {"ui-verdict.md", "plan.md"}
     else:
@@ -4039,9 +4039,33 @@ def pr_body_guidance(info, d):
         f"GitHub title (a separate field, not part of the body): {info['title']}\n"
         f"`{d / 'pr.md'}` contains only the exact current GitHub PR body.\n"
         "Review wording against that body only. If you write `new-pr-body.md`, include only the complete corrected body; "
-        "the chain posts that file verbatim.\n"
+        "the chain posts that file verbatim. If the title itself is wrong, write the corrected title as one line in "
+        f"`{d / 'new-pr-title.md'}`; the chain sets it as the PR title.\n"
         + dependencies.dependency_pr_guidance(dep, info)
     )
+
+
+def post_pr_text(pr, d):
+    """Apply the title and body a worker wrote for the PR. True when something was sent."""
+    sent = False
+    failed = False
+    nb, nt = d / "new-pr-body.md", d / "new-pr-title.md"
+    if nb.exists():
+        e = sh("gh", "pr", "edit", str(pr), "-R", REPO, "--body-file", str(nb))
+        ledger(pr=pr, stage="pr-body", rc=e.returncode, tail=(e.stderr or e.stdout)[-160:])
+        sent = True
+        failed = failed or e.returncode != 0
+    if nt.exists():
+        title = next((line.strip() for line in nt.read_text().splitlines() if line.strip()), "")
+        title = scrub(title, limit=False).strip()[:256]  # 256 is GitHub's own title limit
+        if not title:
+            ledger(pr=pr, stage="pr-title", rc=1, tail="new-pr-title.md is empty; the title was not changed")
+        else:
+            e = sh("gh", "pr", "edit", str(pr), "-R", REPO, "--title", title)
+            ledger(pr=pr, stage="pr-title", rc=e.returncode, tail=(e.stderr or e.stdout)[-160:])
+            sent = True
+            failed = failed or e.returncode != 0
+    return sent and not failed
 
 
 def classify_dependency_pr(info):
@@ -4643,10 +4667,7 @@ def fix(pr, rnd, model, verdict_path, head, last_head, done_in=None, prompt="fix
     new = sh("git", "-C", str(wt), "rev-parse", "HEAD").stdout.strip()
     dirty = sh("git", "-C", str(wt), "status", "--porcelain").stdout.strip()
     ledger(pr=pr, stage="fix", round=rnd, status=status, new_head=new, dirty=bool(dirty), model=model, **res)
-    nb = d / "new-pr-body.md"
-    if nb.exists():
-        e = sh("gh", "pr", "edit", str(pr), "-R", REPO, "--body-file", str(nb))
-        ledger(pr=pr, stage="pr-body", rc=e.returncode, tail=(e.stderr or e.stdout)[-160:])
+    sent_text = post_pr_text(pr, d)
     try:
         if res.get("sandbox_error"):
             if refusal := worker_secret_refusal(res["sandbox_error"]):
@@ -4665,7 +4686,7 @@ def fix(pr, rnd, model, verdict_path, head, last_head, done_in=None, prompt="fix
         if dirty:
             return None, "fixer left uncommitted changes"
         if new == head:
-            if status == "FIXED" and nb.exists():
+            if status == "FIXED" and sent_text:
                 return head, "body-only fix posted"
             return None, "fixer made no commit"
         if worker_merge_head is not None and not contains_main(new, worker_merge_head):
